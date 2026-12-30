@@ -64,8 +64,9 @@ def generate_app_id(user_agent: str) -> str:
 
 def encode_sorted_query(payload: dict) -> str:
     """Encode payload items sorted by key in URL query format."""
+    safe_chars = "-_.!~*'()"
     return "&".join(
-        f"{k}={urllib.parse.quote(str(payload[k]), safe="-_.!~*'()")}"
+        f"{k}={urllib.parse.quote(str(payload[k]), safe=safe_chars)}"
         for k in sorted(payload.keys())
     )
 

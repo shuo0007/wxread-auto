@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640">
-  <title>wxreadpro Architecture Diagram</title>
+  <title>wxread-auto Architecture Diagram</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#4B5563" />
@@ -21,7 +21,7 @@
   </defs>
 
   <rect width="1120" height="640" rx="18" fill="#F6F5F0" />
-  <text x="36" y="46" class="t-title">wxreadpro 系统架构与双端同源拓扑</text>
+  <text x="36" y="46" class="t-title">wxread-auto 系统架构与双端同源拓扑</text>
   <text x="36" y="68" class="t-sub">单进程多端口并发架构：手机端 (:26880) 与电脑端 (:26881) 共享数据、调度队列、长连接池与 Node VM 签名引擎</text>
 
   <!-- Layer 1: Dual Web Frontends -->

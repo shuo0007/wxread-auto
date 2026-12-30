@@ -1,8 +1,8 @@
 services:
-  wxreadpro:
+  wxread-auto:
     build: .
-    image: wxreadpro:latest
-    container_name: wxreadpro
+    image: wxread-auto:latest
+    container_name: wxread-auto
     restart: unless-stopped
     ports:
       - "${WEREAD_MOBILE_PORT:-26880}:26880"

@@ -32,7 +32,7 @@ body {
   color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 16px;
 }
 .hdr-title { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
-.hdr-sub { font-size: 11px; color: var(--muted); }
+.hdr-sub { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 15px; margin-bottom: 12px; box-shadow: var(--shadow); }
 .hero-card { background: linear-gradient(135deg, #111827 0%, #1e293b 65%, #1d3b72 100%); color: #fff; border: none; }
 .hero-card .muted { color: rgba(255, 255, 255, 0.72); }

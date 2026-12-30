@@ -53,7 +53,7 @@ def _resolve_ui_html(mode: str) -> Path:
 
 
 def create_app(default_ui: Literal["mobile", "desktop"] = "mobile") -> FastAPI:
-    title = "WeRead Auto Mobile" if default_ui == "mobile" else "WeRead Auto Desktop"
+    title = "wxread-auto Mobile" if default_ui == "mobile" else "wxread-auto Desktop"
     instance = FastAPI(title=title, lifespan=_shared_lifespan)
     instance.include_router(routes.router)
     for sub in ("shared", "mobile", "desktop"):

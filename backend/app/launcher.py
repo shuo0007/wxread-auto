@@ -93,7 +93,7 @@ async def run_dual_servers() -> None:
 
     print(
         f"\n========================================\n"
-        f" WeRead Auto Console Ready\n"
+        f" wxread-auto Console Ready\n"
         f" Mobile  UI : http://127.0.0.1:{settings.mobile_port}/\n"
         f" Desktop UI : http://127.0.0.1:{settings.desktop_port}/\n"
         f"========================================\n",

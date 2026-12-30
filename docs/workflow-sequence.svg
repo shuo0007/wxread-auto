@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420">
-  <title>wxreadpro Reading &amp; Renewal Pipeline</title>
+  <title>wxread-auto Reading &amp; Renewal Pipeline</title>
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#1664FF" />
@@ -14,7 +14,7 @@
   </defs>
 
   <rect width="1120" height="420" rx="18" fill="#F6F5F0" />
-  <text x="36" y="44" class="h1">wxreadpro 全自动阅读与保活核心链路</text>
+  <text x="36" y="44" class="h1">wxread-auto 全自动阅读与保活核心链路</text>
   <text x="36" y="66" class="sub">从扫码绑定、自动匹配特征与云端进度到防冲突心跳上报及定时 Cookie 续期闭环</text>
 
   <!-- Step 1 -->

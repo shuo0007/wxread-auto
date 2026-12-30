@@ -11,7 +11,7 @@ _PLACEHOLDER_SECRETS = {
 
 
 class Settings(BaseSettings):
-    app_name: str = "wxreadpro Console"
+    app_name: str = "wxread-auto Console"
     data_dir: str = str(Path(__file__).resolve().parents[3] / "data")
     wrpa_url: str = "http://127.0.0.1:28765"
     panel_password: str = "weread123"

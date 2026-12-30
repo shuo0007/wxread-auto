@@ -1,8 +1,8 @@
 <div align="center">
 
-# wxreadpro
+# wxread-auto
 
-**微信读书自动阅读与刷阅读时长 Docker 全栈控制台（手机端 + 电脑端双入口）**
+**微信读书刷时长助你成为霸榜“大佬” —— 微信读书自动阅读与刷阅读时长 Docker 全栈控制台（手机端 + 电脑端双入口）**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](backend/requirements.txt)
@@ -11,19 +11,19 @@
 
 **一次部署 · 双端同源 · 微信扫码即用 · Cookie 后台保活 · 云端进度自动续接**
 
-[双端总览](#双端界面预览) | [桌面端全功能图解](#电脑端工作台功能预览-端口-26881) | [手机端全场景预览](#手机端全功能预览-端口-26880) | [核心对比](#为什么选择-wxreadpro) | [Docker 部署](#docker-一键部署推荐) | [常见问题](#常见问题-faq)
+[双端总览](#双端界面预览) | [桌面端全功能图解](#电脑端工作台功能预览-端口-26881) | [手机端全场景预览](#手机端全功能预览-端口-26880) | [核心对比](#为什么选择-wxread-auto) | [Docker 部署](#docker-一键部署推荐) | [常见问题](#常见问题-faq)
 
 </div>
 
 ---
 
-**wxreadpro** 是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与本地环境打造的**微信读书自动阅读 / 自动刷阅读时长管理平台**。不同于只能在命令行跑固定参数的传统脚本，wxreadpro 内置 **Node 20 VM 协议签名沙箱**、**APScheduler 定时调度引擎**与 **SQLite WAL 数据中心**，启动后**同时开放手机端（`:26880`）与电脑端（`:26881`）两套独立 Web 前端**，跨端操作实时互通，真正做到 7x24 小时无人值守自动挂机阅读。
+**wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与本地环境打造的**微信读书自动阅读 / 自动刷阅读时长管理平台**。不同于只能在命令行跑固定参数的传统脚本，**wxread-auto** 内置 **Node 20 VM 协议签名沙箱**、**APScheduler 定时调度引擎**与 **SQLite WAL 数据中心**，启动后**同时开放手机端（`:26880`）与电脑端（`:26881`）两套独立 Web 前端**，跨端操作实时互通，真正做到 7x24 小时无人值守自动挂机阅读，轻松稳居微信读书阅读时长榜首。
 
 ---
 
 ## 双端界面预览
 
-![wxreadpro 双端同源界面预览](docs/ui-preview.png)
+![wxread-auto 双端同源界面预览](docs/ui-preview.png)
 
 | 端别 | 默认端口 | 同端口兼容路径 | 界面特点 |
 | :--- | :--- | :--- | :--- |
@@ -78,9 +78,9 @@
 
 ---
 
-## 为什么选择 wxreadpro
+## 为什么选择 wxread-auto
 
-| 能力维度 | 传统命令行刷时长脚本 | wxreadpro 开源全栈控制台 |
+| 能力维度 | 传统命令行刷时长脚本 | wxread-auto 开源全栈控制台 |
 | :--- | :--- | :--- |
 | 交互方式 | 修改代码配置文件 + 终端黑框运行 | **手机端 + 电脑端双 Web 可视化控制台** |
 | 登录与鉴权 | 手动抓包复制 Cookie，过期后脚本直接报错中断 | **网页弹出二维码微信扫码绑定** + 异地 6 位 OTP 校验 + **每 6 小时自动续期** |
@@ -103,11 +103,11 @@
 
 ## 系统架构示意图
 
-![wxreadpro 系统架构与双端同源拓扑](docs/architecture.png)
+![wxread-auto 系统架构与双端同源拓扑](docs/architecture.png)
 
 ### 全自动阅读、进度匹配与 Cookie 保活链路
 
-![wxreadpro 全自动阅读与保活核心链路](docs/workflow-sequence.png)
+![wxread-auto 全自动阅读与保活核心链路](docs/workflow-sequence.png)
 
 <details>
 <summary>展开查看 GitHub 原生 Mermaid 架构图</summary>
@@ -135,8 +135,8 @@ flowchart TB
 
 ```bash
 # 1. 拉取仓库
-git clone https://github.com/shuo0007/wxreadpro.git
-cd wxreadpro
+git clone https://github.com/shuo0007/wxread-auto.git
+cd wxread-auto
 
 # 2. 可选：创建配置文件自定义管理密码（不复制也可直接默认参数运行）
 cp .env.example .env
@@ -210,7 +210,7 @@ chmod +x start.sh && ./start.sh
 ## 项目目录结构
 
 ```text
-wxreadpro/
+wxread-auto/
 ├── backend/
 │   ├── app/
 │   │   ├── api/            # JWT 鉴权、Pydantic 模型、双端共享 REST 接口
