@@ -82,23 +82,24 @@ function openEditTaskDrawer(taskId) {
   if (!t) return;
   const parts = String(t.cron_expr || '0 8 * * *').split(/\s+/);
   const hhmm = `${String(parts[1] || '8').padStart(2, '0')}:${String(parts[0] || '0').padStart(2, '0')}`;
-  openDesktopDrawerForm({ bookId: t.book_id, bookTitle: t.book_title, mode: t.schedule_type || 'daily', minutes: t.target_minutes || 30, time: hhmm, runAt: t.run_at || '', jitter: Number(t.jitter_minutes ?? 5), chapterUid: Number(t.current_chapter_uid || 0), editId: t.id });
+  openDesktopDrawerForm({ bookId: t.book_id, bookTitle: t.book_title, mode: t.schedule_type || 'daily', minutes: t.target_minutes || 30, time: hhmm, runAt: t.run_at || '', jitter: Number(t.jitter_minutes ?? 5), chapterUid: Number(t.current_chapter_uid || 0), editId: t.id, enabled: Boolean(t.enabled) });
 }
 
 function openDesktopDrawerForm(cfg) {
-  state.drawerTarget = { bookId: cfg.bookId, bookTitle: cfg.bookTitle };
+  state.drawerTarget = { bookId: cfg.bookId, bookTitle: cfg.bookTitle, origRunAt: cfg.runAt || '', origEnabled: cfg.enabled !== false };
   const root = document.getElementById('drawer-root');
   root.classList.remove('hidden');
   const mins = [15, 30, 45, 60, 90, 120].map((v) => `<button type="button" class="pill ${cfg.minutes === v ? 'active' : ''}" onclick="pickDwVal('dw-min',${v},this)">${v}分</button>`).join('');
   const jits = [0, 3, 5, 10, 15].map((v) => `<button type="button" class="pill ${cfg.jitter === v ? 'active' : ''}" onclick="pickDwVal('dw-jitter',${v},this)">±${v}分</button>`).join('');
   const firstVal = cfg.editId ? 'manual' : 'immediate';
   const firstLbl = cfg.editId ? '手动触发' : '立即开刷';
-  root.innerHTML = `<div class="drawer" onclick="event.stopPropagation()"><div class="row" style="margin-bottom:16px;"><div><strong style="font-size:17px;">${esc(cfg.bookTitle)}</strong><div class="muted">${cfg.editId ? '编辑阅读计划' : '创建阅读任务'}</div></div><button class="btn sm sec" onclick="closeDrawer()">关闭</button></div><div class="col" style="gap:12px;"><div class="muted">阅读时长（分钟）</div><div class="pill-grid">${mins}</div><input id="dw-min" type="number" class="input" value="${cfg.minutes}" min="1" max="600" /><div class="muted">执行方式</div><input id="dw-type" type="hidden" value="${cfg.mode}" /><div class="seg"><button type="button" class="${cfg.mode === firstVal ? 'active' : ''}" onclick="setDwMode('${firstVal}',this)">${firstLbl}</button><button type="button" class="${cfg.mode === 'daily' ? 'active' : ''}" onclick="setDwMode('daily',this)">每天定时</button><button type="button" class="${cfg.mode === 'once' ? 'active' : ''}" onclick="setDwMode('once',this)">单次定时</button></div><div id="dw-daily-box" class="${cfg.mode === 'daily' ? '' : 'hidden'}"><label class="muted">每日开刷时间</label><input id="dw-time" type="time" class="input" value="${esc(cfg.time)}" /></div><div id="dw-once-box" class="${cfg.mode === 'once' ? '' : 'hidden'}"><label class="muted">指定日期时间</label><input id="dw-runat" type="datetime-local" class="input" value="${esc(cfg.runAt)}" /></div><div class="muted">随机浮动延迟（分钟）</div><div class="pill-grid">${jits}</div><input id="dw-jitter" type="number" class="input" value="${cfg.jitter}" min="0" max="60" /><div class="row"><span class="muted">起始章节</span><button type="button" class="btn sm ghost" onclick="loadDwChapters('${esc(cfg.bookId)}',${cfg.chapterUid},true)">刷新目录</button></div><select id="dw-chap"><option value="${cfg.chapterUid}">正在加载章节目录...</option></select><button class="btn lg" style="margin-top:8px;" onclick="submitDwTask(${cfg.editId || 'null'},this)">${cfg.editId ? '保存修改' : (cfg.mode === 'immediate' ? '保存并立即开刷' : '保存计划')}</button></div></div>`;
+  const runAtVal = cfg.runAt || (cfg.mode === 'once' ? defaultOnceRunAt() : '');
+  root.innerHTML = `<div class="drawer" onclick="event.stopPropagation()"><div class="row" style="margin-bottom:16px;"><div><strong style="font-size:17px;">${esc(cfg.bookTitle)}</strong><div class="muted">${cfg.editId ? '编辑阅读计划' : '创建阅读任务'}</div></div><button class="btn sm sec" onclick="closeDrawer()">关闭</button></div><div class="col" style="gap:12px;"><div class="muted">阅读时长（分钟）</div><div class="pill-grid">${mins}</div><input id="dw-min" type="number" class="input" value="${cfg.minutes}" min="1" max="600" /><div class="muted">执行方式</div><input id="dw-type" type="hidden" value="${cfg.mode}" /><div class="seg"><button type="button" class="${cfg.mode === firstVal ? 'active' : ''}" onclick="setDwMode('${firstVal}',this)">${firstLbl}</button><button type="button" class="${cfg.mode === 'daily' ? 'active' : ''}" onclick="setDwMode('daily',this)">每天定时</button><button type="button" class="${cfg.mode === 'once' ? 'active' : ''}" onclick="setDwMode('once',this)">单次定时</button></div><div id="dw-daily-box" class="${cfg.mode === 'daily' ? '' : 'hidden'}"><label class="muted">每日开刷时间</label><input id="dw-time" type="time" class="input" value="${esc(cfg.time)}" /></div><div id="dw-once-box" class="${cfg.mode === 'once' ? '' : 'hidden'}"><label class="muted">指定日期时间</label><input id="dw-runat" type="datetime-local" class="input" value="${esc(runAtVal)}" /></div><div class="muted">随机浮动延迟（分钟）</div><div class="pill-grid">${jits}</div><input id="dw-jitter" type="number" class="input" value="${cfg.jitter}" min="0" max="60" /><div class="row"><span class="muted">起始章节</span><button type="button" class="btn sm ghost" onclick="loadDwChapters('${esc(cfg.bookId)}',${cfg.chapterUid},true)">刷新目录</button></div><select id="dw-chap"><option value="${cfg.chapterUid}">正在加载章节目录...</option></select><button class="btn lg" style="margin-top:8px;" onclick="submitDwTask(${cfg.editId || 'null'},this)">${cfg.editId ? '保存修改' : (cfg.mode === 'immediate' ? '保存并立即开刷' : '保存计划')}</button></div></div>`;
   loadDwChapters(cfg.bookId, cfg.chapterUid, false);
 }
 
 function pickDwVal(id, val, btn) { document.getElementById(id).value = val; btn.parentElement.querySelectorAll('.pill').forEach((p) => p.classList.remove('active')); btn.classList.add('active'); }
-function setDwMode(mode, btn) { document.getElementById('dw-type').value = mode; btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('active')); btn.classList.add('active'); document.getElementById('dw-daily-box').classList.toggle('hidden', mode !== 'daily'); document.getElementById('dw-once-box').classList.toggle('hidden', mode !== 'once'); }
+function setDwMode(mode, btn) { document.getElementById('dw-type').value = mode; btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('active')); btn.classList.add('active'); document.getElementById('dw-daily-box').classList.toggle('hidden', mode !== 'daily'); document.getElementById('dw-once-box').classList.toggle('hidden', mode !== 'once'); if (mode === 'once') { const el = document.getElementById('dw-runat'); if (el && !el.value) el.value = defaultOnceRunAt(); } }
 
 async function loadDwChapters(bookId, selUid, force) {
   try {
@@ -112,11 +113,21 @@ async function loadDwChapters(bookId, selUid, force) {
 }
 
 async function submitDwTask(editId, btn) {
-  const { bookId, bookTitle } = state.drawerTarget || {};
+  const { bookId, bookTitle, origRunAt, origEnabled } = state.drawerTarget || {};
   await withBtnBusy(btn, '保存中...', async () => {
     const stype = document.getElementById('dw-type').value;
+    const mins = Number(document.getElementById('dw-min').value);
+    if (!Number.isFinite(mins) || mins < 1 || mins > 600) throw new Error('阅读时长需在 1 ~ 600 分钟之间');
+    const jitter = Number(document.getElementById('dw-jitter').value || 0);
+    if (!Number.isFinite(jitter) || jitter < 0 || jitter > 60) throw new Error('随机浮动延迟需在 0 ~ 60 分钟之间');
+    const runAt = document.getElementById('dw-runat').value || '';
+    if (stype === 'once') {
+      if (!runAt) throw new Error('请选择单次执行时间');
+      if (Date.parse(runAt) <= Date.now()) throw new Error('单次执行时间必须晚于当前时间');
+    }
     const [hh, mm] = (document.getElementById('dw-time').value || '08:30').split(':');
-    const body = { target_minutes: Number(document.getElementById('dw-min').value || 30), schedule_type: stype === 'immediate' ? 'manual' : stype, cron_expr: `${Number(mm || 0)} ${Number(hh || 8)} * * *`, run_at: document.getElementById('dw-runat').value || '', jitter_minutes: Number(document.getElementById('dw-jitter').value || 0), current_chapter_uid: Number(document.getElementById('dw-chap').value || 0) };
+    const body = { target_minutes: Math.round(mins), schedule_type: stype === 'immediate' ? 'manual' : stype, cron_expr: `${Number(mm || 0)} ${Number(hh || 8)} * * *`, run_at: runAt, jitter_minutes: Math.round(jitter), current_chapter_uid: Number(document.getElementById('dw-chap').value || 0) };
+    if (editId && stype === 'once' && !origEnabled && runAt !== origRunAt) body.enabled = true;
     if (editId) { await api(`/tasks/${editId}`, { method: 'PUT', body: JSON.stringify(body) }); closeDrawer(); showToast('计划已更新', 'ok'); await loadDesktopTasks(); }
     else { body.book_id = bookId; body.book_title = bookTitle; const res = await api('/tasks', { method: 'POST', body: JSON.stringify(body) }); closeDrawer(); if (stype === 'immediate' && res.task?.id) { await api(`/tasks/${res.task.id}/start`, { method: 'POST' }); showToast('任务已启动', 'ok'); await switchTab('dashboard'); } else { showToast('计划已保存', 'ok'); await switchTab('tasks'); } }
   });

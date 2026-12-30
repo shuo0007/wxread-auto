@@ -8,6 +8,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+import httpx
 
 from ..core.config import settings
 from ..core.crypto import encode_id
@@ -16,6 +17,44 @@ from ..core.weread_client import WeReadAuthError, WeReadCaptchaError, WeReadClie
 from ..core.wrpa_client import WrpaClient
 from ..models import repository as repo
 from .push_service import send_push_notification
+
+SHANGHAI_TZ = timezone(timedelta(hours=8))
+
+
+def parse_run_at_shanghai(raw: str) -> datetime:
+    text = str(raw or "").strip()
+    if not text:
+        raise ValueError("请选择单次定时执行时间")
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=SHANGHAI_TZ)
+    return dt.astimezone(SHANGHAI_TZ)
+
+
+def validate_schedule_config(
+    schedule_type: str,
+    cron_expr: str = "",
+    run_at: str = "",
+    enabled: bool = True,
+    require_future_once: bool = True,
+) -> None:
+    stype = str(schedule_type or "daily")
+    if stype not in ("manual", "daily", "once"):
+        raise ValueError(f"不支持的调度类型: {stype}")
+    if stype == "daily":
+        try:
+            CronTrigger.from_crontab(str(cron_expr or "").strip(), timezone=SHANGHAI_TZ)
+        except Exception as exc:
+            raise ValueError(f"定时表达式格式无效: {exc}") from exc
+    elif stype == "once":
+        try:
+            dt = parse_run_at_shanghai(run_at)
+        except ValueError as exc:
+            raise ValueError("单次执行时间格式无效") from exc
+        if enabled and require_future_once and dt <= datetime.now(SHANGHAI_TZ):
+            raise ValueError("单次执行时间必须晚于当前时间")
 
 
 class ReadingProgressPlanner:
@@ -35,8 +74,11 @@ class ReadingProgressPlanner:
         prev_words = sum(max(1, int(c.get("wordCount") or 500)) for c in self.chapters[:pos])
         text = self.chapter_texts.get(uid, "")
         next_off = char_offset + random.randint(240, 420)
-        if next_off >= max(words, len(text), 600) and pos + 1 < len(self.chapters):
-            pos += 1
+        if next_off >= max(words, len(text), 600):
+            if pos + 1 < len(self.chapters):
+                pos += 1
+            else:
+                pos = 0
             ch = self.chapters[pos]
             uid = int(ch.get("chapterUid") or uid + 1)
             idx = int(ch.get("chapterIdx") or (pos + 1))
@@ -51,14 +93,23 @@ class SchedulerService:
     """Single-account mutual-exclusion scheduler with APScheduler cron/date jobs."""
 
     def __init__(self, wrpa_client: WrpaClient | None = None):
-        self.scheduler = AsyncIOScheduler(timezone=timezone(timedelta(hours=8)))
+        self.scheduler = AsyncIOScheduler(
+            timezone=SHANGHAI_TZ,
+            job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 300},
+        )
         self.wrpa = wrpa_client or WrpaClient(settings.wrpa_url)
         self.account_locks: dict[int, asyncio.Lock] = {}
         self.running_tasks: dict[int, asyncio.Task] = {}
         self.stop_flags: dict[int, asyncio.Event] = {}
+        self.jitter_events: dict[int, asyncio.Event] = {}
 
     def _get_lock(self, account_id: int) -> asyncio.Lock:
         return self.account_locks.setdefault(account_id, asyncio.Lock())
+
+    def _cancel_jitter(self, task_id: int) -> None:
+        ev = self.jitter_events.pop(task_id, None)
+        if ev:
+            ev.set()
 
     async def start(self) -> None:
         await repo.mark_orphaned_running_interrupted()
@@ -67,12 +118,25 @@ class SchedulerService:
         await self.reload_all_jobs()
 
     async def shutdown(self) -> None:
-        for ev in self.stop_flags.values():
+        for ev in list(self.jitter_events.values()):
+            ev.set()
+        self.jitter_events.clear()
+        for ev in list(self.stop_flags.values()):
             ev.set()
         if self.scheduler.running:
             self.scheduler.shutdown(wait=False)
+        pending = [t for t in self.running_tasks.values() if not t.done()]
+        if pending:
+            try:
+                await asyncio.wait_for(asyncio.gather(*pending, return_exceptions=True), timeout=2.5)
+            except asyncio.TimeoutError:
+                for t in pending:
+                    t.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
 
     async def reload_all_jobs(self) -> None:
+        for tid in list(self.jitter_events):
+            self._cancel_jitter(tid)
         self.scheduler.remove_all_jobs()
         for t in await repo.list_tasks():
             if t["enabled"]:
@@ -80,7 +144,7 @@ class SchedulerService:
         hours = max(1, int(settings.cookie_renew_hours))
         self.scheduler.add_job(
             self._auto_renew_cookies_job,
-            trigger=IntervalTrigger(hours=hours),
+            trigger=IntervalTrigger(hours=hours, timezone=SHANGHAI_TZ),
             id="sys_cookie_renewal",
             replace_existing=True,
         )
@@ -95,33 +159,55 @@ class SchedulerService:
         acct = await repo.get_primary_account()
         if not acct or acct.get("status") != "valid":
             return
-        client = WeReadClient(
-            profile=BrowserEnvProfile.from_dict(acct["env_profile"]),
-            cookies=acct["cookies"],
-            wrpa_client=self.wrpa,
-            on_cookies_updated=lambda c: repo.update_account_cookies(acct["id"], c),
-        )
-        try:
-            ok = await client.renew_cookie("/web/shelf")
-            await repo.update_account_cookies(acct["id"], client.cookies, "valid" if ok else "expired")
-            if not ok:
-                await self._notify("微信读书登录态提醒", "后台自动续期失败，请尽快重新扫码登录")
-        finally:
-            await client.aclose()
+        async with self._get_lock(acct["id"]):
+            latest = await repo.get_primary_account()
+            if not latest or latest["id"] != acct["id"] or latest.get("status") != "valid":
+                return
+            client = WeReadClient(
+                profile=BrowserEnvProfile.from_dict(latest["env_profile"]),
+                cookies=latest["cookies"],
+                wrpa_client=self.wrpa,
+                on_cookies_updated=lambda c, aid=latest["id"]: repo.update_account_cookies(aid, c),
+            )
+            try:
+                state = await client.renew_cookie_state("/web/shelf")
+                if state == "ok":
+                    await repo.update_account_cookies(latest["id"], client.cookies, "valid")
+                elif state == "expired":
+                    await repo.update_account_cookies(latest["id"], client.cookies, "expired")
+                    await self._notify("微信读书登录态提醒", "后台自动续期失败，请尽快重新扫码登录")
+            finally:
+                await client.aclose()
 
     def schedule_task(self, task: dict[str, Any]) -> None:
-        job_id = f"read_task_{task['id']}"
+        task_id = int(task["id"])
+        job_id = f"read_task_{task_id}"
+        self._cancel_jitter(task_id)
         if self.scheduler.get_job(job_id):
             self.scheduler.remove_job(job_id)
         if not task.get("enabled"):
             return
         stype = task.get("schedule_type", "daily")
         if stype == "daily" and task.get("cron_expr"):
-            trigger = CronTrigger.from_crontab(task["cron_expr"], timezone=timezone(timedelta(hours=8)))
-            self.scheduler.add_job(self._scheduled_entry, trigger=trigger, id=job_id, args=[task["id"]])
+            try:
+                trigger = CronTrigger.from_crontab(task["cron_expr"], timezone=SHANGHAI_TZ)
+                self.scheduler.add_job(self._scheduled_entry, trigger=trigger, id=job_id, args=[task_id], replace_existing=True)
+            except Exception:
+                return
         elif stype == "once" and task.get("run_at"):
-            dt = datetime.fromisoformat(task["run_at"])
-            self.scheduler.add_job(self._scheduled_entry, trigger=DateTrigger(run_date=dt), id=job_id, args=[task["id"]])
+            try:
+                dt = parse_run_at_shanghai(task["run_at"])
+            except Exception:
+                return
+            if dt <= datetime.now(SHANGHAI_TZ):
+                return
+            self.scheduler.add_job(
+                self._scheduled_entry,
+                trigger=DateTrigger(run_date=dt, timezone=SHANGHAI_TZ),
+                id=job_id,
+                args=[task_id],
+                replace_existing=True,
+            )
 
     async def _scheduled_entry(self, task_id: int) -> None:
         task = await repo.get_task(task_id)
@@ -129,12 +215,35 @@ class SchedulerService:
             return
         jitter = max(0, int(task.get("jitter_minutes") or 0))
         if jitter > 0:
-            await asyncio.sleep(random.uniform(0, jitter * 60))
+            ev = asyncio.Event()
+            self.jitter_events[task_id] = ev
+            try:
+                await asyncio.wait_for(ev.wait(), timeout=random.uniform(0, jitter * 60))
+                return
+            except asyncio.TimeoutError:
+                pass
+            finally:
+                if self.jitter_events.get(task_id) is ev:
+                    self.jitter_events.pop(task_id, None)
+            task = await repo.get_task(task_id)
+            if not task or not task.get("enabled"):
+                return
         await self.start_task_now(task_id)
 
     async def start_task_now(self, task_id: int) -> bool:
-        if task_id in self.running_tasks and not self.running_tasks[task_id].done():
+        self._cancel_jitter(task_id)
+        existing = self.running_tasks.get(task_id)
+        if existing and not existing.done():
             return False
+        task = await repo.get_task(task_id)
+        if not task:
+            return False
+        account = await repo.get_primary_account()
+        if not account:
+            await repo.update_task(task_id, {"status": "paused_auth_expired", "last_error": "请先扫码登录微信读书账号"})
+            return False
+        if self._get_lock(account["id"]).locked():
+            await repo.update_task(task_id, {"status": "queued", "last_error": ""})
         stop_ev = asyncio.Event()
         self.stop_flags[task_id] = stop_ev
         bg = asyncio.create_task(self._execute_task(task_id, stop_ev))
@@ -142,10 +251,21 @@ class SchedulerService:
         return True
 
     async def stop_task(self, task_id: int) -> bool:
+        had_jitter = task_id in self.jitter_events
+        self._cancel_jitter(task_id)
         ev = self.stop_flags.get(task_id)
-        if ev:
+        running = self.running_tasks.get(task_id)
+        if ev and running and not running.done():
             ev.set()
-            await repo.update_task(task_id, {"status": "stopping"})
+            cur = await repo.get_task(task_id)
+            if cur and cur.get("status") in ("running", "queued"):
+                await repo.update_task(task_id, {"status": "stopping" if cur.get("status") == "running" else "idle"})
+            return True
+        if had_jitter:
+            return True
+        cur = await repo.get_task(task_id)
+        if cur and cur.get("status") in ("running", "queued", "stopping"):
+            await repo.update_task(task_id, {"status": "idle"})
             return True
         return False
 
@@ -194,70 +314,108 @@ class SchedulerService:
         await send_push_notification(cfg.get("push_channel", ""), cfg.get("push_target", ""), title, msg)
 
     async def _execute_task(self, task_id: int, stop_ev: asyncio.Event) -> None:
-        task = await repo.get_task(task_id)
-        account = await repo.get_primary_account()
-        if not task or not account:
-            return
-        async with self._get_lock(account["id"]):
-            log_id = await repo.create_run_log(task_id, account["id"], task["book_id"], task["book_title"])
-            await repo.update_task(task_id, {"status": "running", "elapsed_seconds": 0, "last_run_at": repo.utc_now_iso(), "last_error": ""})
-            elapsed, rounds, fails, final_status, err_msg = 0, 0, 0, "completed", ""
-            target_sec = int(task["target_minutes"]) * 60
-            profile = BrowserEnvProfile.from_dict(account["env_profile"])
-            client = WeReadClient(
-                profile=profile,
-                cookies=account["cookies"],
-                wrpa_client=self.wrpa,
-                on_cookies_updated=lambda c: repo.update_account_cookies(account["id"], c),
-            )
-            try:
-                now_sec = int(time.time())
-                psvts, pclts = encode_id(now_sec), encode_id(max(1, now_sec - 1))
-                planner, pos, off, is_epub = await self._prepare_planner(
-                    client, task["book_id"], psvts, pclts,
-                    int(task.get("current_chapter_uid") or 0),
-                    int(task.get("current_offset") or 0),
+        cur_task = asyncio.current_task()
+        try:
+            task = await repo.get_task(task_id)
+            account = await repo.get_primary_account()
+            if not task:
+                return
+            if not account:
+                await repo.update_task(task_id, {"status": "paused_auth_expired", "last_error": "请先扫码登录微信读书账号"})
+                return
+            async with self._get_lock(account["id"]):
+                task = await repo.get_task(task_id)
+                if not task:
+                    return
+                if stop_ev.is_set():
+                    await repo.update_task(task_id, {"status": "idle"})
+                    return
+                account = await repo.get_primary_account()
+                if not account:
+                    await repo.update_task(task_id, {"status": "paused_auth_expired", "last_error": "请先扫码登录微信读书账号"})
+                    return
+                log_id = await repo.create_run_log(task_id, account["id"], task["book_id"], task["book_title"])
+                await repo.update_task(task_id, {"status": "running", "elapsed_seconds": 0, "last_run_at": repo.utc_now_iso(), "last_error": ""})
+                elapsed, rounds, fails, final_status, err_msg = 0, 0, 0, "completed", ""
+                target_sec = int(task["target_minutes"]) * 60
+                profile = BrowserEnvProfile.from_dict(account["env_profile"])
+                client = WeReadClient(
+                    profile=profile,
+                    cookies=account["cookies"],
+                    wrpa_client=self.wrpa,
+                    on_cookies_updated=lambda c, aid=account["id"]: repo.update_account_cookies(aid, c),
                 )
-                pos, uid, idx, off, sm, pr = planner.build_step(pos, off)
-                await client.report_read(task["book_id"], uid, idx, off, sm, pr, psvts, pclts, with_heartbeat=False)
-                while elapsed < target_sec and not stop_ev.is_set():
-                    step_sec = random.randint(28, 33)
-                    try:
-                        await asyncio.wait_for(stop_ev.wait(), timeout=step_sec)
-                        final_status = "stopped"
-                        break
-                    except asyncio.TimeoutError:
-                        pass
-                    cur_uid = int(planner.chapters[pos].get("chapterUid") or uid)
-                    cur_words = max(int(planner.chapters[pos].get("wordCount") or 500), len(planner.chapter_texts.get(cur_uid, "")), 600)
-                    await self._ensure_chapter_text(client, planner, task["book_id"], cur_uid, is_epub, psvts, pclts)
-                    if off + 420 >= cur_words and pos + 1 < len(planner.chapters):
-                        next_uid = int(planner.chapters[pos + 1].get("chapterUid") or (cur_uid + 1))
-                        await self._ensure_chapter_text(client, planner, task["book_id"], next_uid, is_epub, psvts, pclts)
+                try:
+                    now_sec = int(time.time())
+                    psvts, pclts = encode_id(now_sec), encode_id(max(1, now_sec - 1))
+                    planner, pos, off, is_epub = await self._prepare_planner(
+                        client, task["book_id"], psvts, pclts,
+                        int(task.get("current_chapter_uid") or 0),
+                        int(task.get("current_offset") or 0),
+                    )
                     pos, uid, idx, off, sm, pr = planner.build_step(pos, off)
-                    res = await client.report_read(task["book_id"], uid, idx, off, sm, pr, psvts, pclts, with_heartbeat=True, rt_seconds=step_sec)
-                    if isinstance(res, dict) and res.get("succ") == 1:
-                        elapsed += step_sec
-                        rounds += 1
-                        fails = 0
-                        await asyncio.gather(
-                            repo.update_task(task_id, {"elapsed_seconds": elapsed, "current_chapter_uid": uid, "current_chapter_idx": idx, "current_offset": off}),
-                            repo.update_run_log_progress(log_id, elapsed, rounds),
-                        )
-                    else:
-                        fails += 1
-                        if fails >= 3:
-                            raise RuntimeError("阅读上报连续 3 次未确认，请检查网络或重新扫码")
-            except (WeReadAuthError, WeReadCaptchaError) as exc:
-                final_status, err_msg = "paused_auth_expired", str(exc)
-                await repo.update_account_status(account["id"], "expired")
-                await self._notify("微信读书需要重新验证", f"任务《{task['book_title']}》已暂停: {exc}")
-            except Exception as exc:
-                final_status, err_msg = "failed", str(exc)
-            finally:
-                await client.aclose()
-            await repo.update_run_log(log_id, elapsed, rounds, final_status, err_msg)
-            upd = {"status": "idle" if final_status in ("completed", "stopped") else final_status, "last_error": err_msg}
-            if task.get("schedule_type") == "once" and final_status == "completed":
-                upd["enabled"] = 0
-            await repo.update_task(task_id, upd)
+                    try:
+                        await client.report_read(task["book_id"], uid, idx, off, sm, pr, psvts, pclts, with_heartbeat=False)
+                    except httpx.HTTPError:
+                        await asyncio.sleep(2)
+                        await client.report_read(task["book_id"], uid, idx, off, sm, pr, psvts, pclts, with_heartbeat=False)
+                    while elapsed < target_sec and not stop_ev.is_set():
+                        step_sec = random.randint(28, 33)
+                        try:
+                            await asyncio.wait_for(stop_ev.wait(), timeout=step_sec)
+                            final_status = "stopped"
+                            break
+                        except asyncio.TimeoutError:
+                            pass
+                        cur_uid = int(planner.chapters[pos].get("chapterUid") or uid)
+                        cur_words = max(int(planner.chapters[pos].get("wordCount") or 500), len(planner.chapter_texts.get(cur_uid, "")), 600)
+                        await self._ensure_chapter_text(client, planner, task["book_id"], cur_uid, is_epub, psvts, pclts)
+                        if off + 420 >= cur_words and pos + 1 < len(planner.chapters):
+                            next_uid = int(planner.chapters[pos + 1].get("chapterUid") or (cur_uid + 1))
+                            await self._ensure_chapter_text(client, planner, task["book_id"], next_uid, is_epub, psvts, pclts)
+                        pos, uid, idx, off, sm, pr = planner.build_step(pos, off)
+                        try:
+                            res = await client.report_read(task["book_id"], uid, idx, off, sm, pr, psvts, pclts, with_heartbeat=True, rt_seconds=step_sec)
+                        except (WeReadAuthError, WeReadCaptchaError):
+                            raise
+                        except httpx.HTTPError as net_exc:
+                            res = {"errMsg": str(net_exc)}
+                        if isinstance(res, dict) and res.get("succ") == 1:
+                            elapsed += step_sec
+                            rounds += 1
+                            fails = 0
+                            await asyncio.gather(
+                                repo.update_task(task_id, {"elapsed_seconds": elapsed, "current_chapter_uid": uid, "current_chapter_idx": idx, "current_offset": off}),
+                                repo.update_run_log_progress(log_id, elapsed, rounds),
+                            )
+                        else:
+                            fails += 1
+                            if fails >= 3:
+                                raise RuntimeError("阅读上报连续 3 次未确认，请检查网络或重新扫码")
+                            await asyncio.sleep(2)
+                except (WeReadAuthError, WeReadCaptchaError) as exc:
+                    final_status, err_msg = "paused_auth_expired", str(exc)
+                    await repo.update_account_status(account["id"], "expired")
+                    await self._notify("微信读书需要重新验证", f"任务《{task['book_title']}》已暂停: {exc}")
+                except asyncio.CancelledError:
+                    final_status, err_msg = "stopped", "任务已取消"
+                    raise
+                except Exception as exc:
+                    final_status, err_msg = "failed", str(exc)
+                finally:
+                    await client.aclose()
+                    await repo.update_run_log(log_id, elapsed, rounds, final_status, err_msg)
+                    latest_task = await repo.get_task(task_id)
+                    if latest_task:
+                        upd: dict[str, Any] = {
+                            "status": "idle" if final_status in ("completed", "stopped") else final_status,
+                            "last_error": err_msg,
+                        }
+                        if latest_task.get("schedule_type") == "once" and final_status == "completed":
+                            upd["enabled"] = 0
+                        await repo.update_task(task_id, upd)
+        finally:
+            if self.running_tasks.get(task_id) is cur_task:
+                self.running_tasks.pop(task_id, None)
+            if self.stop_flags.get(task_id) is stop_ev:
+                self.stop_flags.pop(task_id, None)

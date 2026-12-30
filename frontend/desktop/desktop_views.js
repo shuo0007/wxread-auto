@@ -37,10 +37,13 @@ function renderDesktopDashboard() {
   const running = d.running_tasks || [];
   let pendingTotal = 0;
   const runHtml = running.map((t) => {
+    const st = getStatusMeta(t.status, t.status_label);
+    if (t.status === 'queued') {
+      return `<div class="card" style="margin-bottom:12px;"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="muted" style="margin:6px 0 10px;">排队等待中（上一本书完成后自动开刷） · 目标 ${t.target_minutes} 分钟</div><div style="margin-top:10px;text-align:right;"><button class="btn sm danger" onclick="stopTaskDesktop(${t.id},this)">取消排队</button></div></div>`;
+    }
     const p = calcLiveTaskSec(t, d);
     pendingTotal += Math.max(0, p.live - p.settled);
     const pct = Math.min(100, Math.round((p.live / p.target) * 100));
-    const st = getStatusMeta(t.status, t.status_label);
     return `<div class="card" style="margin-bottom:12px;"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)} ${pct}%</span></div><div class="muted" style="margin:6px 0 10px;">已刷 ${fmtSec(p.live)}（已入账 ${fmtSec(p.settled)}） / 目标 ${t.target_minutes} 分钟 · 第${t.current_chapter_idx || 1}章</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div><div style="margin-top:10px;text-align:right;"><button class="btn sm danger" onclick="stopTaskDesktop(${t.id},this)">停止阅读</button></div></div>`;
   }).join('') || '<div class="card muted" style="text-align:center;padding:28px;">当前暂无运行中的阅读任务，可前往「书架管理」选择书籍开启</div>';
 
@@ -122,7 +125,8 @@ async function loadDesktopTasks() {
   const head = `<div class="card row" style="margin-bottom:14px;"><div><strong>全部阅读计划（${state.tasks.length} 个）</strong><div class="muted">与手机端计划完全实时同步</div></div><div class="row" style="gap:8px;"><button class="btn sm sec" onclick="batchTasksDesktop(true,this)">全部启用</button><button class="btn sm sec" onclick="batchTasksDesktop(false,this)">全部停用</button><button class="btn sm" onclick="switchTab('shelf')">+ 选书新建</button></div></div>`;
   const rows = state.tasks.map((t) => {
     const st = getStatusMeta(t.status, t.status_label);
-    return `<tr><td><strong>${esc(t.book_title)}</strong>${t.last_error ? `<div class="muted" style="color:var(--danger);font-size:11px;">${esc(t.last_error)}</div>` : ''}</td><td>${t.target_minutes} 分钟</td><td>${fmtCronLabel(t)}<div class="muted" style="font-size:11px;">浮动 ±${t.jitter_minutes} 分钟</div></td><td class="muted">${t.enabled ? fmtCountdown(t.next_run_at) : '已停用'}</td><td><span class="badge ${st.cls}">${esc(st.label)}</span></td><td><button class="btn sm sec" onclick="toggleTaskDesktop(${t.id},${t.enabled ? 0 : 1},this)">${t.enabled ? '已启用' : '已停用'}</button></td><td style="text-align:right;white-space:nowrap;"><button class="btn sm" onclick="${t.status === 'running' ? `stopTaskDesktop(${t.id},this)` : `startTaskDesktop(${t.id},this)`}">${t.status === 'running' ? '停止' : '立即刷'}</button> <button class="btn sm sec" onclick="openEditTaskDrawer(${t.id})">编辑</button> <button class="btn sm danger" onclick="deleteTaskDesktop(${t.id},this)">删除</button></td></tr>`;
+    const isActive = ['running', 'queued', 'stopping'].includes(t.status);
+    return `<tr><td><strong>${esc(t.book_title)}</strong>${t.last_error ? `<div class="muted" style="color:var(--danger);font-size:11px;">${esc(t.last_error)}</div>` : ''}</td><td>${t.target_minutes} 分钟</td><td>${fmtCronLabel(t)}<div class="muted" style="font-size:11px;">浮动 ±${t.jitter_minutes} 分钟</div></td><td class="muted">${t.enabled ? fmtCountdown(t.next_run_at) : '已停用'}</td><td><span class="badge ${st.cls}">${esc(st.label)}</span></td><td><button class="btn sm sec" onclick="toggleTaskDesktop(${t.id},${t.enabled ? 0 : 1},this)">${t.enabled ? '已启用' : '已停用'}</button></td><td style="text-align:right;white-space:nowrap;"><button class="btn sm" onclick="${isActive ? `stopTaskDesktop(${t.id},this)` : `startTaskDesktop(${t.id},this)`}">${isActive ? '停止' : '立即刷'}</button> <button class="btn sm sec" onclick="openEditTaskDrawer(${t.id})">编辑</button> <button class="btn sm danger" onclick="deleteTaskDesktop(${t.id},this)">删除</button></td></tr>`;
   }).join('');
   const tbl = state.tasks.length
     ? `<div class="card" style="padding:0;overflow:hidden;"><table class="data-table"><thead><tr><th>书籍名称</th><th>目标时长</th><th>调度方式</th><th>下次运行</th><th>当前状态</th><th>启用状态</th><th style="text-align:right;">操作</th></tr></thead><tbody>${rows}</tbody></table></div>`

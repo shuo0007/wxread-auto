@@ -105,6 +105,29 @@ async def delete_all_accounts(db_path: str | None = None) -> None:
         await conn.close()
 
 
+async def clear_books_cache(db_path: str | None = None) -> None:
+    conn = await get_db(db_path)
+    try:
+        await conn.execute("DELETE FROM books_cache")
+        await conn.commit()
+    finally:
+        await conn.close()
+
+
+async def clear_paused_auth_tasks(db_path: str | None = None) -> int:
+    now = utc_now_iso()
+    conn = await get_db(db_path)
+    try:
+        cur = await conn.execute(
+            "UPDATE read_tasks SET status='idle', last_error='', updated_at=? WHERE status='paused_auth_expired'",
+            (now,),
+        )
+        await conn.commit()
+        return int(cur.rowcount or 0)
+    finally:
+        await conn.close()
+
+
 async def save_books_cache(
     account_id: int, books: list[dict[str, Any]], db_path: str | None = None
 ) -> int:
@@ -373,7 +396,10 @@ async def mark_orphaned_running_interrupted(db_path: str | None = None) -> None:
     now = utc_now_iso()
     conn = await get_db(db_path)
     try:
-        await conn.execute("UPDATE read_tasks SET status='idle', updated_at=? WHERE status='running'", (now,))
+        await conn.execute(
+            "UPDATE read_tasks SET status='idle', updated_at=? WHERE status IN ('running', 'queued', 'stopping')",
+            (now,),
+        )
         await conn.execute(
             "UPDATE run_logs SET status='interrupted', ended_at=?, error_msg='服务已重启' WHERE status='running'",
             (now,),

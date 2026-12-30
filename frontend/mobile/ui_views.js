@@ -27,10 +27,13 @@ function renderDashboard() {
   const runningList = data.running_tasks || [];
   let pendingTotal = 0;
   const runHtml = runningList.map((t) => {
+    const st = getStatusMeta(t.status, t.status_label);
+    if (t.status === 'queued') {
+      return `<div class="card"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="muted" style="margin:6px 0 8px;">等待前一本书完成后自动开始 · 目标 ${t.target_minutes} 分钟</div><div style="margin-top:10px;text-align:right;"><button class="btn sm danger" onclick="stopTaskNow(${t.id},this)">取消排队</button></div></div>`;
+    }
     const prog = calcLiveTaskSec(t, data);
     pendingTotal += Math.max(0, prog.live - prog.settled);
     const pct = Math.min(100, Math.round((prog.live / prog.target) * 100));
-    const st = getStatusMeta(t.status, t.status_label);
     return `<div class="card"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)} ${pct}%</span></div><div class="muted" style="margin:6px 0 8px;">已刷 ${fmtSec(prog.live)}（已入账 ${fmtSec(prog.settled)}） / 目标 ${t.target_minutes} 分钟 · 第${t.current_chapter_idx || 1}章</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div><div style="margin-top:10px;text-align:right;"><button class="btn sm danger" onclick="stopTaskNow(${t.id},this)">停止任务</button></div></div>`;
   }).join('');
 
@@ -108,15 +111,16 @@ async function loadTasks() {
   const hdr = `<div class="card row" style="padding:12px 15px;"><div><strong>全部计划 (${state.tasks.length})</strong><div class="muted">已启用 ${enCount} 个定时任务</div></div><button class="btn sm" onclick="switchTab('shelf')">+ 选书新建</button></div>`;
   const cards = state.tasks.map((t) => {
     const st = getStatusMeta(t.status, t.status_label);
+    const isActive = ['running', 'queued', 'stopping'].includes(t.status);
     const nextHint = t.enabled && t.next_run_at ? ` · 下次${fmtCountdown(t.next_run_at)}` : '';
-    return `<div class="card"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="muted" style="margin:6px 0;">目标 ${t.target_minutes} 分钟 · ${fmtCronLabel(t)} · 浮动 ±${t.jitter_minutes}分钟${esc(nextHint)}</div>${t.last_error ? `<div class="muted" style="color:var(--danger);margin-bottom:6px;">${esc(t.last_error)}</div>` : ''}<div class="row" style="margin-top:8px;"><div class="row" style="gap:6px;"><button class="btn sm" onclick="${t.status === 'running' ? `stopTaskNow(${t.id},this)` : `startTaskNow(${t.id},this)`}">${t.status === 'running' ? '停止' : '立即刷'}</button><button class="btn sm sec" onclick="openEditTaskSheet(${t.id})">编辑</button><button class="btn sm sec" onclick="toggleTask(${t.id},${t.enabled ? 0 : 1},this)">${t.enabled ? '已启用' : '已停用'}</button></div><button class="btn sm danger" onclick="deleteTaskNow(${t.id},this)">删除</button></div></div>`;
+    return `<div class="card"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="muted" style="margin:6px 0;">目标 ${t.target_minutes} 分钟 · ${fmtCronLabel(t)} · 浮动 ±${t.jitter_minutes}分钟${esc(nextHint)}</div>${t.last_error ? `<div class="muted" style="color:var(--danger);margin-bottom:6px;">${esc(t.last_error)}</div>` : ''}<div class="row" style="margin-top:8px;"><div class="row" style="gap:6px;"><button class="btn sm" onclick="${isActive ? `stopTaskNow(${t.id},this)` : `startTaskNow(${t.id},this)`}">${isActive ? '停止' : '立即刷'}</button><button class="btn sm sec" onclick="openEditTaskSheet(${t.id})">编辑</button><button class="btn sm sec" onclick="toggleTask(${t.id},${t.enabled ? 0 : 1},this)">${t.enabled ? '已启用' : '已停用'}</button></div><button class="btn sm danger" onclick="deleteTaskNow(${t.id},this)">删除</button></div></div>`;
   }).join('') || '<div class="card muted" style="text-align:center;padding:24px;">还没有阅读计划，点击右上角「选书新建」吧</div>';
   el.innerHTML = hdr + cards;
 }
 
 async function toggleTask(id, en, btn) { await withBtnBusy(btn, '...', async () => { await api(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify({ enabled: Boolean(en) }) }); await loadTasks(); showToast(en ? '计划已启用' : '计划已停用', 'ok'); }); }
 async function startTaskNow(id, btn) { await withBtnBusy(btn, '启动...', async () => { await api(`/tasks/${id}/start`, { method: 'POST' }); showToast('阅读任务已启动', 'ok'); await switchTab('dashboard'); }); }
-async function stopTaskNow(id, btn) { await withBtnBusy(btn, '停止...', async () => { await api(`/tasks/${id}/stop`, { method: 'POST' }); showToast('已发送停止信号'); await loadDashboard(); }); }
+async function stopTaskNow(id, btn) { await withBtnBusy(btn, '停止...', async () => { await api(`/tasks/${id}/stop`, { method: 'POST' }); showToast('已发送停止信号'); if (state.tab === 'tasks') await loadTasks(); else await loadDashboard(); }); }
 async function deleteTaskNow(id, btn) { await withBtnBusy(btn, '删除...', async () => { await api(`/tasks/${id}`, { method: 'DELETE' }); showToast('计划已删除', 'ok'); await loadTasks(); }); }
 
 async function loadSettings() {

@@ -140,8 +140,8 @@ class WeReadClient:
             raise WeReadCaptchaError(f"TencentCaptcha required (errCode={err_code})")
         return data
 
-    async def renew_cookie(self, rq_path: str = "/web/shelf") -> bool:
-        """Refresh wr_skey via /web/login/renewal and persist updated cookies."""
+    async def renew_cookie_state(self, rq_path: str = "/web/shelf") -> str:
+        """Refresh wr_skey via /web/login/renewal -> 'ok' | 'expired' | 'network_error'."""
         ql = self.cookies.get("wr_ql") == "1"
         try:
             data = await self.request_json(
@@ -150,9 +150,21 @@ class WeReadClient:
                 json_body={"rq": urllib.parse.quote(rq_path, safe=""), "ql": ql},
                 auto_renew=False,
             )
-            return data.get("succ") == 1 or data.get("errCode") == -12013
+        except httpx.HTTPError:
+            return "network_error"
         except Exception:
-            return False
+            return "network_error"
+        if not isinstance(data, dict):
+            return "network_error"
+        if data.get("succ") == 1 or data.get("errCode") == -12013:
+            return "ok"
+        if data.get("errCode") in AUTH_EXPIRED_CODES or data.get("errCode") == -12010 or data.get("succ") == 0:
+            return "expired"
+        return "network_error"
+
+    async def renew_cookie(self, rq_path: str = "/web/shelf") -> bool:
+        """Refresh wr_skey via /web/login/renewal and persist updated cookies."""
+        return (await self.renew_cookie_state(rq_path)) == "ok"
 
     async def get_login_uid(self, reauth: bool = False) -> dict[str, Any]:
         body = {"purpose": "reauth"} if reauth else {}

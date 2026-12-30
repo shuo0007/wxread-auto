@@ -1,5 +1,6 @@
 const STATUS_META = {
   idle: { label: '空闲中', cls: 'ok' },
+  queued: { label: '排队中', cls: 'warn' },
   running: { label: '刷读中', cls: 'run' },
   stopping: { label: '停止中', cls: 'warn' },
   stopped: { label: '已停止', cls: 'warn' },
@@ -59,6 +60,13 @@ function fmtCronLabel(t) {
     return `每天 ${hh}:${mm}`;
   }
   return t.schedule_type === 'once' ? `单次 ${fmtShortTime(t.run_at)}` : '手动触发';
+}
+
+function defaultOnceRunAt() {
+  const d = new Date(Date.now() + 3600 * 1000);
+  d.setSeconds(0, 0);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function esc(str) {

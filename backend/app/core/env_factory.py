@@ -76,7 +76,12 @@ class BrowserEnvProfile:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "BrowserEnvProfile":
-        return cls(**data)
+        if not isinstance(data, dict) or not data:
+            return BrowserEnvFactory.create_profile()
+        defaults = BrowserEnvFactory.create_profile(preset_id=data.get("profile_id")).to_dict()
+        defaults.update(data)
+        valid_keys = set(defaults.keys())
+        return cls(**{k: v for k, v in defaults.items() if k in valid_keys})
 
     def to_http_headers(self, referer: str = "https://weread.qq.com/web/shelf") -> dict[str, str]:
         return {

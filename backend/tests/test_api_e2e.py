@@ -49,3 +49,25 @@ def test_panel_api_e2e_flow(tmp_path, monkeypatch):
         ):
             assert m_client.get(asset).status_code == 200
         assert m_client.delete(f"/api/tasks/{tid}", headers=hdr).status_code == 200
+
+        # Schedule validation, missing account guard, and chapter offset reset
+        assert m_client.post("/api/tasks", headers=hdr, json={
+            "book_id": "32088687", "schedule_type": "daily", "cron_expr": "bad_cron",
+        }).status_code == 400
+        assert m_client.post("/api/tasks", headers=hdr, json={
+            "book_id": "32088687", "schedule_type": "once", "run_at": "2020-01-01T08:00",
+        }).status_code == 400
+
+        tid2 = m_client.post("/api/tasks", headers=hdr, json={
+            "book_id": "32088687", "book_title": "偏移测试", "target_minutes": 30,
+            "schedule_type": "daily", "cron_expr": "15 9 * * *", "current_chapter_uid": 10,
+        }).json()["task"]["id"]
+        assert m_client.post(f"/api/tasks/{tid2}/start", headers=hdr).status_code == 400
+        assert m_client.post("/api/tasks/99999/start", headers=hdr).status_code == 404
+
+        import asyncio
+        from app.models import repository as repo
+        asyncio.run(repo.update_task(tid2, {"current_offset": 888}))
+        upd = m_client.put(f"/api/tasks/{tid2}", headers=hdr, json={"current_chapter_uid": 25})
+        assert upd.status_code == 200 and upd.json()["task"]["current_offset"] == 0
+        assert m_client.delete(f"/api/tasks/{tid2}", headers=hdr).status_code == 200

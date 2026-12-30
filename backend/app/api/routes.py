@@ -19,11 +19,13 @@ from ..core.wrpa_client import WrpaClient
 from ..models import repository as repo
 from ..services.push_service import send_push_notification
 from ..services.readdata_service import fetch_official_today_seconds, fetch_official_weekly_overview
+from ..services.scheduler_service import validate_schedule_config
 from .auth import create_panel_token, require_panel_auth
 from .schemas import PanelLoginReq, SettingsUpdateReq, TaskBatchReq, TaskCreateReq, TaskUpdateReq, VerifyCodeReq
 
 STATUS_LABELS_ZH = {
     "idle": "空闲中",
+    "queued": "排队中",
     "running": "刷读中",
     "stopping": "停止中",
     "stopped": "已停止",
@@ -172,6 +174,7 @@ async def _finalize_qr_login(uid: str, sess: dict[str, Any], res: dict[str, Any]
     name = (info.get("name") if isinstance(info, dict) else "") or urllib.parse.unquote(res["cookies"].get("wr_name") or "") or f"用户{res['vid']}"
     avatar = (info.get("avatar") if isinstance(info, dict) else "") or ""
     acct_id = await repo.upsert_account(res["vid"], name, res["cookies"], sess["profile"].to_dict(), "valid", avatar=avatar)
+    await repo.clear_paused_auth_tasks()
     if api_key:
         await repo.save_settings_map({"weread_api_key": api_key})
     client.on_cookies_updated = lambda c, _aid=acct_id: repo.update_account_cookies(_aid, c)
@@ -252,9 +255,12 @@ async def verify_qr_otp(req: VerifyCodeReq, _: str = Depends(require_panel_auth)
 @router.post("/weauth/renew")
 async def renew_account_cookie(_: str = Depends(require_panel_auth)):
     client, acct = await _get_client_for_account()
-    ok = await client.renew_cookie("/web/shelf")
-    await repo.update_account_cookies(acct["id"], client.cookies, "valid" if ok else "expired")
-    return {"ok": ok, "status": "valid" if ok else "expired"}
+    state = await client.renew_cookie_state("/web/shelf")
+    if state == "ok":
+        await repo.update_account_cookies(acct["id"], client.cookies, "valid")
+    elif state == "expired":
+        await repo.update_account_cookies(acct["id"], client.cookies, "expired")
+    return {"ok": state == "ok", "state": state, "status": "expired" if state == "expired" else acct.get("status", "valid")}
 
 
 @router.post("/shelf/sync")
@@ -301,10 +307,14 @@ async def health_check():
 
 @router.post("/weauth/logout")
 async def logout_weauth_account(_: str = Depends(require_panel_auth)):
+    if scheduler_service:
+        for tid in list(scheduler_service.running_tasks) + list(scheduler_service.jitter_events):
+            await scheduler_service.stop_task(tid)
     for client in list(_account_clients.values()):
         await client.aclose()
     _account_clients.clear()
     await repo.delete_all_accounts()
+    await repo.clear_books_cache()
     return {"ok": True}
 
 
@@ -323,6 +333,10 @@ async def get_tasks(_: str = Depends(require_panel_auth)):
 
 @router.post("/tasks")
 async def create_task_api(req: TaskCreateReq, _: str = Depends(require_panel_auth)):
+    try:
+        validate_schedule_config(req.schedule_type, req.cron_expr, req.run_at, req.enabled, require_future_once=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     acct = await repo.get_primary_account()
     data = req.model_dump()
     if acct:
@@ -331,19 +345,40 @@ async def create_task_api(req: TaskCreateReq, _: str = Depends(require_panel_aut
     task = await repo.get_task(tid)
     if scheduler_service and task:
         scheduler_service.schedule_task(task)
-    return {"task": task}
+    return {"task": _enrich_task(task) if task else None}
 
 
 @router.put("/tasks/{task_id}")
 async def update_task_api(task_id: int, req: TaskUpdateReq, _: str = Depends(require_panel_auth)):
+    existing = await repo.get_task(task_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="计划不存在")
     fields = {k: v for k, v in req.model_dump().items() if v is not None}
     if "enabled" in fields:
         fields["enabled"] = 1 if fields["enabled"] else 0
+    if "current_chapter_uid" in fields and int(fields["current_chapter_uid"]) != int(existing.get("current_chapter_uid") or 0):
+        fields["current_offset"] = 0
+    eff_type = str(fields.get("schedule_type", existing.get("schedule_type", "daily")))
+    eff_cron = str(fields.get("cron_expr", existing.get("cron_expr", "")))
+    eff_run_at = str(fields.get("run_at", existing.get("run_at", "")))
+    eff_enabled = bool(fields.get("enabled", existing.get("enabled", 1)))
+    check_future = eff_enabled and (
+        "schedule_type" in fields or "run_at" in fields or fields.get("enabled") == 1
+    )
+    try:
+        validate_schedule_config(eff_type, eff_cron, eff_run_at, eff_enabled, require_future_once=check_future)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if fields.get("enabled") == 1 and existing.get("status") in ("failed", "paused_auth_expired", "stopped", "interrupted"):
+        fields["status"] = "idle"
+        fields["last_error"] = ""
     await repo.update_task(task_id, fields)
     task = await repo.get_task(task_id)
     if scheduler_service and task:
+        if not task.get("enabled") and task.get("status") == "queued":
+            await scheduler_service.stop_task(task_id)
         scheduler_service.schedule_task(task)
-    return {"task": task}
+    return {"task": _enrich_task(task) if task else None}
 
 
 @router.delete("/tasks/{task_id}")
@@ -361,6 +396,10 @@ async def delete_task_api(task_id: int, _: str = Depends(require_panel_auth)):
 async def start_task_api(task_id: int, _: str = Depends(require_panel_auth)):
     if not scheduler_service:
         raise HTTPException(status_code=500, detail="Scheduler not ready")
+    if not await repo.get_task(task_id):
+        raise HTTPException(status_code=404, detail="计划不存在")
+    if not await repo.get_primary_account():
+        raise HTTPException(status_code=400, detail="请先扫码登录微信读书账号")
     ok = await scheduler_service.start_task_now(task_id)
     return {"started": ok}
 
@@ -378,7 +417,7 @@ async def get_dashboard(_: str = Depends(require_panel_auth)):
     acct, tasks, logs, cfg, wrpa_ok = await asyncio.gather(
         repo.get_primary_account(),
         repo.list_tasks(),
-        repo.list_run_logs(20),
+        repo.list_run_logs(200),
         repo.get_settings_map(),
         wrpa_client.health(),
     )
@@ -395,7 +434,7 @@ async def get_dashboard(_: str = Depends(require_panel_auth)):
                 local_today_sec += int(l.get("actual_seconds") or 0)
         except Exception:
             pass
-    running = [_enrich_task(t) for t in tasks if t.get("status") == "running"]
+    running = [_enrich_task(t) for t in tasks if t.get("status") in ("running", "queued", "stopping")]
     failed = [_enrich_task(t) for t in tasks if t.get("status") in ("failed", "paused_auth_expired") and t.get("last_error")]
     daily_goal_minutes = int(cfg.get("daily_goal_minutes") or settings.default_daily_goal_minutes)
     panel_pwd = cfg.get("panel_password") or settings.panel_password
