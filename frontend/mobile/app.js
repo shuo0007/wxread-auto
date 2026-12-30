@@ -8,6 +8,7 @@ function showMain() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('main-view').classList.remove('hidden');
   document.getElementById('tabbar').classList.remove('hidden');
+  api('/health').then(updateMobileChrome).catch(() => {});
   switchTab(state.tab);
   api('/weauth/prewarm', { method: 'POST' }).catch(() => {});
 }
