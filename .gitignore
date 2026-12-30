@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+tmp/
+.env
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+.jwt_secret
+.DS_Store

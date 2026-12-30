@@ -1,0 +1,14 @@
+.git/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+docs/
+tmp/
+.env
+backend/tests/
+start.ps1
+start.sh
+README.md
+LICENSE

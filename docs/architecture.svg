@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640">
+  <title>wxreadpro Architecture Diagram</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4B5563" />
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1664FF" />
+    </marker>
+    <style>
+      .t-title { font: 700 22px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .t-sub { font: 400 13px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #6B7280; }
+      .t-sec { font: 700 14px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #1E293B; }
+      .t-card { font: 700 14px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .t-body { font: 400 12px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #4B5563; }
+      .t-badge { font: 600 11px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #1664FF; }
+      .t-badge-ok { font: 600 11px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #0F9D58; }
+      .t-white { font: 700 14px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #FFFFFF; }
+      .t-white-sub { font: 400 12px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #CBD5E1; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="640" rx="18" fill="#F6F5F0" />
+  <text x="36" y="46" class="t-title">wxreadpro 系统架构与双端同源拓扑</text>
+  <text x="36" y="68" class="t-sub">单进程多端口并发架构：手机端 (:26880) 与电脑端 (:26881) 共享数据、调度队列、长连接池与 Node VM 签名引擎</text>
+
+  <!-- Layer 1: Dual Web Frontends -->
+  <rect x="36" y="92" width="490" height="114" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.5" />
+  <rect x="52" y="106" width="84" height="22" rx="11" fill="#EDF3FF" />
+  <text x="64" y="121" class="t-badge">端口 :26880</text>
+  <text x="148" y="122" class="t-card">手机端 Web 控制台 (frontend/mobile)</text>
+  <text x="52" y="146" class="t-body">• 底部 4 Tab 导航 · 触控卡片与即时底栏抽屉</text>
+  <text x="52" y="166" class="t-body">• 实时环形进度 · 微信扫码绑定与 6 位 OTP 验证弹窗</text>
+  <text x="52" y="186" class="t-body">• 同源挂载 /desktop 切换别名 · 共享 shared/status_i18n</text>
+
+  <rect x="594" y="92" width="490" height="114" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.5" />
+  <rect x="610" y="106" width="84" height="22" rx="11" fill="#EDF3FF" />
+  <text x="622" y="121" class="t-badge">端口 :26881</text>
+  <text x="706" y="122" class="t-card">电脑端桌面工作台 (frontend/desktop)</text>
+  <text x="610" y="146" class="t-body">• 左侧导航栏 · 4 栏 KPI 指标与近 7 日阅读 SVG 趋势图</text>
+  <text x="610" y="166" class="t-body">• 书架封面网格/列表 · 右侧滑出抽屉 · 批量计划与 CSV 导出</text>
+  <text x="610" y="186" class="t-body">• 同源挂载 /mobile 切换别名 · 默认密码安全提醒</text>
+
+  <!-- Sync indicator between clients -->
+  <line x1="526" y1="149" x2="594" y2="149" stroke="#1664FF" stroke-width="2" stroke-dasharray="5 4" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)" />
+  <rect x="530" y="122" width="60" height="20" rx="6" fill="#EDF3FF" />
+  <text x="536" y="136" class="t-badge">实时同步</text>
+
+  <!-- Arrows down to backend -->
+  <line x1="281" y1="206" x2="430" y2="254" stroke="#1664FF" stroke-width="2" marker-end="url(#arrow-blue)" />
+  <line x1="839" y1="206" x2="690" y2="254" stroke="#1664FF" stroke-width="2" marker-end="url(#arrow-blue)" />
+
+  <!-- Layer 2: Container Unified Runtime -->
+  <rect x="36" y="254" width="1048" height="242" rx="16" fill="#FFFFFF" stroke="#1664FF" stroke-width="1.8" stroke-dasharray="6 4" />
+  <text x="54" y="278" class="t-sec">统一运行时容器 (app.launcher — Python 3.12 + Node 20)</text>
+
+  <!-- Shared FastAPI Router -->
+  <rect x="56" y="294" width="316" height="90" rx="12" fill="#111827" />
+  <text x="74" y="320" class="t-white">共享 FastAPI /api/* 核心路由</text>
+  <text x="74" y="342" class="t-white-sub">• JWT 鉴权 (.jwt_secret 自动持久化)</text>
+  <text x="74" y="362" class="t-white-sub">• 双端口 uvicorn.Server 共享同一事件循环</text>
+
+  <!-- APScheduler -->
+  <rect x="398" y="294" width="324" height="90" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3" />
+  <text x="416" y="318" class="t-card">APScheduler 精确调度引擎</text>
+  <text x="416" y="340" class="t-body">• 单账号互斥锁 · 每日 / 单次 / 随机抖动</text>
+  <text x="416" y="358" class="t-body">• 云端 getProgress 自动续接 · 章节正文解密</text>
+  <text x="416" y="376" class="t-body">• 每 6 小时自动 Cookie 保活续期 · 推送通知</text>
+
+  <!-- SQLite WAL -->
+  <rect x="748" y="294" width="316" height="90" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3" />
+  <text x="766" y="318" class="t-card">SQLite WAL 数据中心 (/app/data)</text>
+  <text x="766" y="340" class="t-body">• PRAGMA journal_mode=WAL · 无并发锁死</text>
+  <text x="766" y="358" class="t-body">• 账号头像/Cookie/指纹 · 书架与章节目录缓存</text>
+  <text x="766" y="376" class="t-body">• read_tasks 计划表 · run_logs 运行日志</text>
+
+  <!-- WeReadClient & EnvFactory -->
+  <rect x="56" y="402" width="490" height="78" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3" />
+  <text x="74" y="426" class="t-card">WeReadClient 长连接池 + BrowserEnvFactory</text>
+  <text x="74" y="446" class="t-body">• IPv4 Keep-Alive TLS 复用 · 50 本分批并发 syncBook</text>
+  <text x="74" y="464" class="t-body">• 自动匹配设备预设、fp (Murmur3)、wr_gid、sg/s 校验算法</text>
+
+  <!-- Node VM Sidecar -->
+  <rect x="594" y="402" width="470" height="78" rx="12" fill="#ECFDF5" stroke="#10B981" stroke-width="1.4" />
+  <rect x="946" y="414" width="102" height="20" rx="10" fill="#D1FAE5" />
+  <text x="955" y="428" class="t-badge-ok">127.0.0.1:28765</text>
+  <text x="612" y="426" class="t-card">Node 20 VM 隔离签名沙箱 (wrpa_sidecar)</text>
+  <text x="612" y="446" class="t-body">• 独立 vm.createContext 沙箱 + wpa-1.0.5.js + WASM 实时算签</text>
+  <text x="612" y="464" class="t-body">• 毫秒级生成 x-wrpa-0 请求头 · 进程守护崩溃自重启</text>
+
+  <!-- Internal container arrows -->
+  <line x1="372" y1="339" x2="398" y2="339" stroke="#4B5563" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="722" y1="339" x2="748" y2="339" stroke="#4B5563" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="214" y1="384" x2="214" y2="402" stroke="#4B5563" stroke-width="1.8" marker-end="url(#arrow)" />
+  <line x1="546" y1="441" x2="594" y2="441" stroke="#1664FF" stroke-width="1.8" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)" />
+
+  <!-- Layer 3: External Services -->
+  <rect x="36" y="534" width="490" height="76" rx="12" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.3" />
+  <text x="56" y="560" class="t-card">微信读书 Web 协议接口 (weread.qq.com)</text>
+  <text x="56" y="582" class="t-body">扫码登录 / 无感续期 / 书架与章节正文 / 双段式阅读心跳 / 用户头像昵称</text>
+
+  <rect x="594" y="534" width="490" height="76" rx="12" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.3" />
+  <text x="614" y="560" class="t-card">官方数据校准 &amp; 多渠道消息推送</text>
+  <text x="614" y="582" style="font: 400 11.5px 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #4B5563;">i.weread.qq.com (Skill API Key) + Bark / PushPlus / Server酱 / Telegram</text>
+
+  <line x1="281" y1="480" x2="281" y2="534" stroke="#4B5563" stroke-width="1.8" marker-end="url(#arrow)" />
+  <polyline points="570,384 570,514 839,514 839,534" fill="none" stroke="#4B5563" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow)" />
+</svg>

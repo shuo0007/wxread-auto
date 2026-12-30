@@ -1,0 +1,20 @@
+services:
+  wxreadpro:
+    build: .
+    image: wxreadpro:latest
+    container_name: wxreadpro
+    restart: unless-stopped
+    ports:
+      - "${WEREAD_MOBILE_PORT:-26880}:26880"
+      - "${WEREAD_DESKTOP_PORT:-26881}:26881"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - WEREAD_PANEL_PASSWORD=${WEREAD_PANEL_PASSWORD:-weread123}
+      - WEREAD_JWT_SECRET=${WEREAD_JWT_SECRET:-}
+      - WEREAD_API_KEY=${WEREAD_API_KEY:-}
+      - WEREAD_MOBILE_PORT=26880
+      - WEREAD_DESKTOP_PORT=26881
+      - WEREAD_COOKIE_RENEW_HOURS=${WEREAD_COOKIE_RENEW_HOURS:-6}
+      - WEREAD_DEFAULT_DAILY_GOAL_MINUTES=${WEREAD_DEFAULT_DAILY_GOAL_MINUTES:-60}

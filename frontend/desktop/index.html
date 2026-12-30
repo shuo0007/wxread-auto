@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wxreadpro · 桌面阅读工作台</title>
+  <link rel="stylesheet" href="/static/desktop/desktop.css?v=1" />
+</head>
+<body>
+  <div id="login-view" class="login-backdrop hidden">
+    <div class="login-box card">
+      <div class="brand-badge">书</div>
+      <h2>wxreadpro 工作台</h2>
+      <p class="muted" style="margin:6px 0 20px;">桌面端控制台 · 与手机端数据实时同步</p>
+      <div class="col" style="gap:12px;">
+        <input id="panel-pwd" type="password" class="input" placeholder="管理密码（默认 weread123）" autocomplete="current-password" />
+        <button id="btn-panel-login" class="btn lg">进入工作台</button>
+      </div>
+    </div>
+  </div>
+  <div id="main-view" class="desktop-layout hidden">
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <div class="brand-badge sm">书</div>
+        <div><div style="font-weight:700;font-size:15px;">wxreadpro</div><div class="muted" style="font-size:11px;">桌面控制台</div></div>
+      </div>
+      <nav class="sb-nav">
+        <button class="sb-item active" data-tab="dashboard"><svg viewBox="0 0 24 24"><path d="M3 13h6v8H3v-8zm12-10h6v18h-6V3zM9 8h6v13H9V8z"/></svg><span>总览看板</span></button>
+        <button class="sb-item" data-tab="shelf"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>书架管理</span></button>
+        <button class="sb-item" data-tab="tasks"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>阅读计划</span></button>
+        <button class="sb-item" data-tab="logs"><svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9h6m-6 4h4"/></svg><span>执行记录</span></button>
+        <button class="sb-item" data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>账号与设置</span></button>
+      </nav>
+      <div class="sb-footer">
+        <div id="sb-acct-card" class="sb-acct"></div>
+        <div class="row" style="margin-top:10px;gap:6px;">
+          <span id="wrpa-pill" class="status-pill"><span class="dot"></span><span>检测中</span></span>
+          <a id="link-mobile-ui" class="btn sm sec" href="/mobile" title="切换手机端视图">手机版</a>
+        </div>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="row" style="gap:14px;">
+          <h1 id="hdr-title" class="page-title">总览看板</h1>
+          <span id="hdr-goal-badge" class="badge ok">今日目标 60 分钟</span>
+        </div>
+        <div class="row" style="gap:10px;">
+          <input id="global-search" class="input top-search" placeholder="搜索书架书名或作者..." oninput="onGlobalSearch(this.value)" />
+          <button id="btn-top-sync" class="btn sec" onclick="syncShelfDesktop(this)">同步书架</button>
+          <button id="btn-open-qr" class="btn" onclick="openDesktopQrModal(false)">扫码登录</button>
+        </div>
+      </header>
+      <div id="pwd-warn-banner" class="warn-banner hidden">
+        <span>当前仍在使用默认管理密码，开源部署至公网前请前往「账号与设置」修改密码。</span>
+        <button class="btn sm sec" onclick="switchTab('settings')">立即修改</button>
+      </div>
+      <main class="content">
+        <section id="tab-dashboard" class="tab-pane"></section>
+        <section id="tab-shelf" class="tab-pane hidden"></section>
+        <section id="tab-tasks" class="tab-pane hidden"></section>
+        <section id="tab-logs" class="tab-pane hidden"></section>
+        <section id="tab-settings" class="tab-pane hidden"></section>
+      </main>
+    </div>
+  </div>
+  <div id="drawer-root" class="drawer-mask hidden" onclick="closeDrawer()"></div>
+  <div id="modal-root" class="modal-mask hidden" onclick="closeModal()"></div>
+  <div id="toast-root" class="toast-wrap"></div>
+  <script src="/static/shared/status_i18n.js?v=1"></script>
+  <script src="/static/shared/api_client.js?v=1"></script>
+  <script src="/static/desktop/desktop_views.js?v=1"></script>
+  <script src="/static/desktop/desktop_app.js?v=1"></script>
+</body>
+</html>

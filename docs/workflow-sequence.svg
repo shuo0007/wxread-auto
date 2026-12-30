@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420">
+  <title>wxreadpro Reading &amp; Renewal Pipeline</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1664FF" />
+    </marker>
+    <style>
+      .h1 { font: 700 20px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .sub { font: 400 13px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #6B7280; }
+      .st { font: 700 13px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .p { font: 400 11.5px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #4B5563; }
+      .num { font: 700 13px "PingFang SC", "Microsoft YaHei", sans-serif; fill: #FFFFFF; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="420" rx="18" fill="#F6F5F0" />
+  <text x="36" y="44" class="h1">wxreadpro 全自动阅读与保活核心链路</text>
+  <text x="36" y="66" class="sub">从扫码绑定、自动匹配特征与云端进度到防冲突心跳上报及定时 Cookie 续期闭环</text>
+
+  <!-- Step 1 -->
+  <rect x="36" y="96" width="188" height="190" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4" />
+  <circle cx="64" cy="126" r="14" fill="#1664FF" />
+  <text x="60" y="131" class="num">1</text>
+  <text x="86" y="131" class="st">扫码初始化</text>
+  <text x="50" y="160" class="p">• 自动构造一致浏览器</text>
+  <text x="50" y="178" class="p">  环境指纹 (fp / wr_gid)</text>
+  <text x="50" y="200" class="p">• 长连接轮询 getinfo</text>
+  <text x="50" y="222" class="p">• 拉取真实头像昵称</text>
+  <text x="50" y="244" class="p">• 自动获取 Skill API Key</text>
+
+  <line x1="224" y1="191" x2="250" y2="191" stroke="#1664FF" stroke-width="2" marker-end="url(#arr)" />
+
+  <!-- Step 2 -->
+  <rect x="250" y="96" width="188" height="190" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4" />
+  <circle cx="278" cy="126" r="14" fill="#1664FF" />
+  <text x="274" y="131" class="num">2</text>
+  <text x="300" y="131" class="st">云端进度对齐</text>
+  <text x="264" y="160" class="p">• 并发 syncBook 同步书架</text>
+  <text x="264" y="182" class="p">• 调用 getProgress 读云端</text>
+  <text x="264" y="200" class="p">  最新 chapterUid 与偏移</text>
+  <text x="264" y="222" class="p">• 解密 e_0~e_3 / t_0~t_1</text>
+  <text x="264" y="244" class="p">  生成真实 20 字章节摘要</text>
+
+  <line x1="438" y1="191" x2="464" y2="191" stroke="#1664FF" stroke-width="2" marker-end="url(#arr)" />
+
+  <!-- Step 3 -->
+  <rect x="464" y="96" width="194" height="190" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4" />
+  <circle cx="492" cy="126" r="14" fill="#1664FF" />
+  <text x="488" y="131" class="num">3</text>
+  <text x="514" y="131" class="st">双段式安全心跳</text>
+  <text x="478" y="160" class="p">• 同账号互斥锁防时间重叠</text>
+  <text x="478" y="182" class="p">• 首包无 rt 激活阅读会话</text>
+  <text x="478" y="204" class="p">• 每 28~33s 推进字数/翻章</text>
+  <text x="478" y="226" class="p">• Node VM 实时生成 x-wrpa-0</text>
+  <text x="478" y="248" class="p">• 前端秒级平滑计数无归零</text>
+
+  <line x1="658" y1="191" x2="684" y2="191" stroke="#1664FF" stroke-width="2" marker-end="url(#arr)" />
+
+  <!-- Step 4 -->
+  <rect x="684" y="96" width="188" height="190" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4" />
+  <circle cx="712" cy="126" r="14" fill="#0F9D58" />
+  <text x="708" y="131" class="num">4</text>
+  <text x="734" y="131" class="st">保活与无感续期</text>
+  <text x="698" y="160" class="p">• 后台每 6 小时自动调用</text>
+  <text x="698" y="178" class="p">  /web/login/renewal 续期</text>
+  <text x="698" y="200" class="p">• 遇 -2012/-2013 自动重放</text>
+  <text x="698" y="222" class="p">• 遇 -2054 自动刷新 token</text>
+  <text x="698" y="244" class="p">• 连续失败自动暂停防封号</text>
+
+  <line x1="872" y1="191" x2="898" y2="191" stroke="#1664FF" stroke-width="2" marker-end="url(#arr)" />
+
+  <!-- Step 5 -->
+  <rect x="898" y="96" width="186" height="190" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4" />
+  <circle cx="926" cy="126" r="14" fill="#0F9D58" />
+  <text x="922" y="131" class="num">5</text>
+  <text x="948" y="131" class="st">统计校对与通知</text>
+  <text x="912" y="160" class="p">• 官方 /readdata/detail</text>
+  <text x="912" y="178" class="p">  近 7 日数据校验与趋势图</text>
+  <text x="912" y="200" class="p">• 双端状态全中文化展示</text>
+  <text x="912" y="222" class="p">• 异常态推送通知</text>
+  <text x="912" y="244" class="p">• 支持日志一键清除/导出CSV</text>
+
+  <!-- Bottom note bar -->
+  <rect x="36" y="314" width="1048" height="78" rx="14" fill="#111827" />
+  <text x="58" y="341" class="num">双端交互约定</text>
+  <text x="58" y="365" style="font: 400 12px 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #CBD5E1;">手机端 (http://IP:26880/) 与电脑端 (http://IP:26881/) 直连同一套 FastAPI + SQLite WAL 数据库；</text>
+  <text x="58" y="382" style="font: 400 11.5px 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #94A3B8;">任意一端创建的定时计划、书架同步或暂停操作，另一端在秒级刷新内即保持完全一致。</text>
+</svg>
