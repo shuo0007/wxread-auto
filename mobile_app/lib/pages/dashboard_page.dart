@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_store.dart';
+import '../widgets/book_cover_tile.dart';
 import '../widgets/book_detail_sheet.dart';
 import '../widgets/dual_ring_gauge.dart';
 import '../widgets/motion.dart';
@@ -10,6 +11,7 @@ import '../widgets/permission_onboarding_sheet.dart';
 import '../widgets/qr_login_dialog.dart';
 import '../widgets/reading_bar_chart.dart';
 import '../widgets/speed_calculator_sheet.dart';
+import 'logs_page.dart';
 
 class DashboardPage extends StatefulWidget {
   final AppStore store;
@@ -24,6 +26,34 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   static const _randomHourPresets = [2.0, 4.0, 6.0, 8.0];
   bool _updatingRandom = false;
+  bool _progressExpanded = false;
+
+  Future<void> _confirmClearLogs(BuildContext context) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dangerCol = isDark ? AppColors.darkDanger : AppColors.lightDanger;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清除全部执行记录', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+        content: const Text('确定清空本地保存的执行记录吗？微信读书云端已同步的阅读时长不受影响。', style: TextStyle(fontSize: 13)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: dangerCol),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认清除'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await widget.store.api.clearLogs();
+      await widget.store.refreshDashboard().catchError((_) {});
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已清除执行记录')));
+      }
+    }
+  }
 
   void _openPermissionSheet(BuildContext context) {
     showModalBottomSheet<bool>(
@@ -288,6 +318,10 @@ class _DashboardPageState extends State<DashboardPage> {
     }
 
     final progressItems = d.progressBooks;
+    final visibleProgress = (_progressExpanded || progressItems.length <= 4)
+        ? progressItems
+        : progressItems.take(4).toList();
+    final hiddenProgressCount = progressItems.length - visibleProgress.length;
     final fallbackBooks = progressItems.isEmpty ? store.books.take(4).toList() : const <BookItem>[];
 
     return RefreshIndicator(
@@ -438,7 +472,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     children: [
                       const Text('刷书进度', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                       const SizedBox(width: 6),
-                      Text('长按设已读完', style: TextStyle(fontSize: 11, color: muted)),
+                      Text('左滑已读完 · 右滑配置', style: TextStyle(fontSize: 11, color: muted)),
                       const Spacer(),
                       GestureDetector(
                         onTap: () => widget.onSwitchTab(1),
@@ -447,8 +481,8 @@ class _DashboardPageState extends State<DashboardPage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  if (progressItems.isNotEmpty)
-                    ...progressItems.map((item) {
+                  if (progressItems.isNotEmpty) ...[
+                    ...visibleProgress.map((item) {
                       final liveTask = runningMap[item.taskId];
                       return _progressBookRow(
                         context: context,
@@ -463,7 +497,25 @@ class _DashboardPageState extends State<DashboardPage> {
                         warnCol: warnCol,
                         dangerCol: dangerCol,
                       );
-                    })
+                    }),
+                    if (progressItems.length > 4)
+                      InkWell(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _progressExpanded = !_progressExpanded);
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
+                          alignment: Alignment.center,
+                          child: Text(
+                            _progressExpanded ? '收起部分书籍' : '展开其余 $hiddenProgressCount 本',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: primaryCol),
+                          ),
+                        ),
+                      ),
+                  ]
                   else if (fallbackBooks.isNotEmpty)
                     ...fallbackBooks.map((b) => Container(
                           decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
@@ -584,7 +636,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       ),
                     ],
                   ),
-                  ReadingBarChart(points: store.weeklyDaily),
+                  ReadingBarChart(points: store.weeklyDaily, dailyGoalMinutes: d.dailyGoalMinutes),
                 ],
               ),
             ),
@@ -600,14 +652,19 @@ class _DashboardPageState extends State<DashboardPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text('最近执行记录', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      const Spacer(),
                       GestureDetector(
-                        onTap: () async {
-                          await store.api.clearLogs();
-                          await store.refreshDashboard();
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => LogsPage(store: store)));
                         },
+                        child: Text('全部', style: TextStyle(color: primaryCol, fontSize: 12, fontWeight: FontWeight.w500)),
+                      ),
+                      const SizedBox(width: 12),
+                      GestureDetector(
+                        onTap: () => _confirmClearLogs(context),
                         child: Text('清除记录', style: TextStyle(color: dangerCol, fontSize: 12)),
                       ),
                     ],
@@ -690,37 +747,112 @@ class _DashboardPageState extends State<DashboardPage> {
     final isYield = item.status == 'yielding';
     final pct = item.isFinished ? 100.0 : item.progressPct.clamp(0.0, 100.0);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _openBookDetail(context, item.bookId, item.bookTitle),
-      onLongPress: () => _openProgressLongPressMenu(context, item),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
-        child: ValueListenableBuilder<int>(
-          valueListenable: widget.store.clockTick,
-          builder: (context, _, __) {
-            final liveSec = liveTask != null ? widget.store.liveTaskSeconds(liveTask) : item.elapsedSeconds;
-            final subLine = isRunning
-                ? '已读 ${fmtSec(liveSec)} / ${fmtDurationHours(item.targetMinutes)} · ${pct.toStringAsFixed(1)}%'
-                : isYield
-                    ? (item.lastError.isNotEmpty ? item.lastError : '手机在读暂停中，冷却后继续')
-                    : item.isFinished
-                        ? '已读完 · ${fmtWords(item.totalWords)}'
-                        : '${pct.toStringAsFixed(1)}%${item.currentChapterIdx > 0 ? ' · 第${item.currentChapterIdx}章' : ''}${item.etaHours > 0 ? ' · 约剩 ${item.etaHours.toStringAsFixed(1)}h' : ' · ${fmtDurationHours(item.targetMinutes)}'}';
+    final existingTask = widget.store.tasks.where((t) => t.id == item.taskId).firstOrNull;
 
-            return Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: SizedBox(
+    return Dismissible(
+      key: ValueKey('pb_${item.bookId}_${item.taskId}'),
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 16),
+        color: primaryCol.withValues(alpha: 0.14),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.tune_rounded, size: 16, color: primaryCol),
+            const SizedBox(width: 6),
+            Text('配置计划', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: primaryCol)),
+          ],
+        ),
+      ),
+      secondaryBackground: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 16),
+        color: (item.isFinished ? muted : okCol).withValues(alpha: 0.14),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              item.isFinished ? '取消已读完' : '设为已读完',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: item.isFinished ? muted : okCol),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              item.isFinished ? Icons.undo_rounded : Icons.check_circle_outline_rounded,
+              size: 16,
+              color: item.isFinished ? muted : okCol,
+            ),
+          ],
+        ),
+      ),
+      confirmDismiss: (direction) async {
+        HapticFeedback.mediumImpact();
+        if (direction == DismissDirection.startToEnd) {
+          showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            builder: (_) => SpeedCalculatorSheet(
+              store: widget.store,
+              bookId: item.bookId,
+              bookTitle: item.bookTitle,
+              initialTotalWords: item.totalWords,
+              initialProgressPct: item.progressPct,
+              existingTask: existingTask,
+              runImmediately: existingTask == null,
+            ),
+          );
+          return false;
+        }
+        try {
+          final res = await widget.store.markBookFinished(item.bookId, finished: !item.isFinished);
+          final synced = res['official_synced'] == true;
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  !item.isFinished
+                      ? (synced ? '《${item.bookTitle}》已设为已读完并同步微信读书' : '《${item.bookTitle}》已设为已读完')
+                      : '已取消《${item.bookTitle}》的已读完状态',
+                ),
+              ),
+            );
+          }
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('操作失败：$e')));
+          }
+        }
+        return false;
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openBookDetail(context, item.bookId, item.bookTitle),
+        onLongPress: () => _openProgressLongPressMenu(context, item),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
+          child: ValueListenableBuilder<int>(
+            valueListenable: widget.store.clockTick,
+            builder: (context, _, __) {
+              final liveSec = liveTask != null ? widget.store.liveTaskSeconds(liveTask) : item.elapsedSeconds;
+              final subLine = isRunning
+                  ? '已读 ${fmtSec(liveSec)} / ${fmtDurationHours(item.targetMinutes)} · ${pct.toStringAsFixed(1)}%'
+                  : isYield
+                      ? (item.lastError.isNotEmpty ? item.lastError : '手机在读暂停中，冷却后继续')
+                      : item.isFinished
+                          ? '已读完 · ${fmtWords(item.totalWords)}'
+                          : '${pct.toStringAsFixed(1)}%${item.currentChapterIdx > 0 ? ' · 第${item.currentChapterIdx}章' : ''}${item.etaHours > 0 ? ' · 约剩 ${item.etaHours.toStringAsFixed(1)}h' : ' · ${fmtDurationHours(item.targetMinutes)}'}';
+
+              return Row(
+                children: [
+                  BookCoverTile(
+                    bookId: item.bookId,
+                    title: item.bookTitle,
+                    coverUrl: item.coverUrl,
                     width: 34,
                     height: 48,
-                    child: item.coverUrl.isNotEmpty
-                        ? Image.network(item.coverUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _miniCover(item.bookTitle))
-                        : _miniCover(item.bookTitle),
+                    radius: 5,
                   ),
-                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -818,6 +950,7 @@ class _DashboardPageState extends State<DashboardPage> {
           },
         ),
       ),
+      ),
     );
   }
 
@@ -860,15 +993,6 @@ class _DashboardPageState extends State<DashboardPage> {
       ),
     );
   }
-
-  Widget _miniCover(String title) => Container(
-        color: AppColors.lightPrimary,
-        alignment: Alignment.center,
-        child: Text(
-          title.isNotEmpty ? title.substring(0, 1) : '书',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
-        ),
-      );
 
   Widget _kpiCell(String label, String value, Color muted) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

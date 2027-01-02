@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/api_client.dart';
 import '../core/native_guard.dart';
 import '../core/theme.dart';
+import '../models/models.dart';
 import '../state/app_store.dart';
 import '../widgets/permission_onboarding_sheet.dart';
 import '../widgets/qr_login_dialog.dart';
+import '../widgets/reading_goals_sheet.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppStore store;
@@ -52,6 +55,26 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     showDialog(
       context: context,
       builder: (_) => QrLoginDialog(store: widget.store, reauth: reauth),
+    );
+  }
+
+  void _openReadingGoals() {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => ReadingGoalsSheet(store: widget.store),
+    );
+  }
+
+  void _openNodeSwitcher() {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ServerNodeSwitcherSheet(store: widget.store),
     );
   }
 
@@ -379,40 +402,79 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     ],
                   ),
                 ),
-                Container(
-                  decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('服务器节点', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
-                            const SizedBox(height: 1.5),
-                            Text(
-                              widget.store.api.cleanBase,
-                              style: tabularText.copyWith(fontSize: 11.5, color: muted),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Material(
-                        color: dangerCol.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(7),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(7),
-                          onTap: widget.store.logout,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            child: Text('退出登录', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: dangerCol)),
+                InkWell(
+                  onTap: _openReadingGoals,
+                  child: Container(
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('阅读目标与通知', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+                              const SizedBox(height: 1.5),
+                              Text(
+                                '每日目标 ${fmtDurationHours(widget.store.dashboard?.dailyGoalMinutes ?? 120)} · API Key 与推送告警',
+                                style: TextStyle(fontSize: 11.5, color: muted),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                        Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+                      ],
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: _openNodeSwitcher,
+                  child: Container(
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Text('服务器节点', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '共 ${widget.store.profiles.length} 个 · 点此切换',
+                                    style: TextStyle(fontSize: 11, color: primaryCol, fontWeight: FontWeight.w500),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 1.5),
+                              Text(
+                                widget.store.api.cleanBase,
+                                style: tabularText.copyWith(fontSize: 11.5, color: muted),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Material(
+                          color: dangerCol.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(7),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(7),
+                            onTap: widget.store.logout,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              child: Text('退出登录', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: dangerCol)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -548,6 +610,225 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
           Text(label, style: TextStyle(fontSize: 10, color: muted), maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
           Text(val, style: tabularText.copyWith(fontSize: 12, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+  }
+}
+
+class _ServerNodeSwitcherSheet extends StatefulWidget {
+  final AppStore store;
+
+  const _ServerNodeSwitcherSheet({required this.store});
+
+  @override
+  State<_ServerNodeSwitcherSheet> createState() => _ServerNodeSwitcherSheetState();
+}
+
+class _ServerNodeSwitcherSheetState extends State<_ServerNodeSwitcherSheet> {
+  final Map<String, int?> _latencies = {};
+  final Set<String> _pinging = {};
+  bool _switching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pingAll();
+  }
+
+  Future<void> _pingAll() async {
+    for (final p in widget.store.profiles) {
+      setState(() => _pinging.add(p.url));
+      WxReadApiClient.pingServerMs(p.url).then((ms) {
+        if (mounted) {
+          setState(() {
+            _pinging.remove(p.url);
+            _latencies[p.url] = ms;
+          });
+        }
+      });
+    }
+  }
+
+  Future<void> _switchTo(ServerProfile p) async {
+    final pwdCtrl = TextEditingController(text: widget.store.savedPassword);
+    final pwd = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('切换到 ${p.name}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+        content: TextField(
+          controller: pwdCtrl,
+          obscureText: true,
+          autofocus: pwdCtrl.text.isEmpty,
+          decoration: const InputDecoration(hintText: '输入该节点管理密码'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(pwdCtrl.text.trim()), child: const Text('连接')),
+        ],
+      ),
+    );
+    if (pwd == null || pwd.isEmpty || !mounted) return;
+    setState(() => _switching = true);
+    try {
+      await widget.store.login(p.url, pwd, profileName: p.name, remember: widget.store.rememberPassword);
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已切换到节点 ${p.name}')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
+  Future<void> _addNode() async {
+    final nameCtrl = TextEditingController();
+    final urlCtrl = TextEditingController(text: 'http://');
+    final pwdCtrl = TextEditingController(text: widget.store.savedPassword);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('添加服务器节点', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameCtrl, decoration: const InputDecoration(isDense: true, hintText: '节点名称（如 家庭 NAS）')),
+            const SizedBox(height: 8),
+            TextField(controller: urlCtrl, decoration: const InputDecoration(isDense: true, hintText: 'http://ip:port')),
+            const SizedBox(height: 8),
+            TextField(controller: pwdCtrl, obscureText: true, decoration: const InputDecoration(isDense: true, hintText: '管理密码')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('保存并连接')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final url = urlCtrl.text.trim();
+    final pwd = pwdCtrl.text.trim();
+    if (url.isEmpty || pwd.isEmpty) return;
+    setState(() => _switching = true);
+    try {
+      await widget.store.login(
+        url,
+        pwd,
+        profileName: nameCtrl.text.trim().isNotEmpty ? nameCtrl.text.trim() : '自定义节点',
+        remember: widget.store.rememberPassword,
+      );
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('新节点已保存并切换')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('连接失败：$e')));
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final primaryCol = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
+    final okCol = isDark ? AppColors.darkOk : AppColors.lightOk;
+    final dangerCol = isDark ? AppColors.darkDanger : AppColors.lightDanger;
+    final curUrl = widget.store.api.cleanBase;
+
+    return Padding(
+      padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: MediaQuery.of(context).viewInsets.bottom + 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(color: borderCol, borderRadius: BorderRadius.circular(999)),
+            ),
+          ),
+          Row(
+            children: [
+              const Expanded(child: Text('多服务器节点切换', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700))),
+              TextButton.icon(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: _switching ? null : _pingAll,
+                icon: const Icon(Icons.speed_rounded, size: 16),
+                label: const Text('测速', style: TextStyle(fontSize: 12)),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: _switching ? null : _addNode,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('新增', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ...widget.store.profiles.map((p) {
+            final isCur = p.url == curUrl;
+            final pinging = _pinging.contains(p.url);
+            final ms = _latencies[p.url];
+            final latText = pinging ? '测速中...' : (ms != null ? '${ms}ms' : '离线');
+            final latCol = pinging ? muted : (ms != null ? okCol : dangerCol);
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: isCur ? primaryCol : borderCol),
+              ),
+              child: ListTile(
+                dense: true,
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(p.name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    Text(latText, style: tabularText.copyWith(fontSize: 11, fontWeight: FontWeight.w600, color: latCol)),
+                  ],
+                ),
+                subtitle: Text(p.url, style: tabularText.copyWith(fontSize: 11.5, color: muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: isCur
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          color: primaryCol.withValues(alpha: 0.12),
+                        ),
+                        child: Text('当前', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: primaryCol)),
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: _switching ? null : () => _switchTo(p),
+                            child: const Text('切换', style: TextStyle(fontSize: 12)),
+                          ),
+                          if (widget.store.profiles.length > 1)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.delete_outline_rounded, size: 17, color: dangerCol),
+                              onPressed: _switching
+                                  ? null
+                                  : () async {
+                                      await widget.store.removeProfile(p.url);
+                                      if (mounted) setState(() {});
+                                    },
+                            ),
+                        ],
+                      ),
+              ),
+            );
+          }),
         ],
       ),
     );

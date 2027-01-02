@@ -18,6 +18,8 @@ class AppStore extends ChangeNotifier {
   static const _kCacheDashboard = 'wr_cache_dash_v3';
   static const _kCacheBooks = 'wr_cache_books_v3';
   static const _kCacheTasks = 'wr_cache_tasks_v3';
+  static const _kLastTargetMinutes = 'wr_last_target_minutes';
+  static const _kLastWph = 'wr_last_wph';
 
   final WxReadApiClient api = WxReadApiClient();
   final SseClient _sse = SseClient();
@@ -32,6 +34,8 @@ class AppStore extends ChangeNotifier {
   bool _onboardingDismissed = false;
   PermissionSnapshot permStatus = const PermissionSnapshot();
   ThemeMode themeMode = ThemeMode.system;
+  int lastTargetMinutes = 60;
+  double lastWordsPerHour = 4.0;
 
   List<ServerProfile> profiles = const [
     ServerProfile(name: '默认云端节点', url: 'http://103.236.89.43:64505'),
@@ -60,6 +64,8 @@ class AppStore extends ChangeNotifier {
     rememberPassword = prefs.getBool(_kRememberPwd) ?? true;
     savedPassword = rememberPassword ? (prefs.getString(_kSavedPwd) ?? '') : '';
     _onboardingDismissed = prefs.getBool(_kOnboardingSeen) ?? false;
+    lastTargetMinutes = (prefs.getInt(_kLastTargetMinutes) ?? 60).clamp(10, 720);
+    lastWordsPerHour = (prefs.getDouble(_kLastWph) ?? 4.0).clamp(0.3, 50.0);
 
     final t = prefs.getString(_kThemeMode) ?? 'system';
     themeMode = t == 'dark' ? ThemeMode.dark : (t == 'light' ? ThemeMode.light : ThemeMode.system);
@@ -228,6 +234,52 @@ class AppStore extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> rememberBookConfig(int targetMinutes, double wph) async {
+    lastTargetMinutes = targetMinutes.clamp(10, 720);
+    lastWordsPerHour = wph.clamp(0.3, 50.0);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kLastTargetMinutes, lastTargetMinutes);
+    await prefs.setDouble(_kLastWph, lastWordsPerHour);
+  }
+
+  Future<void> removeProfile(String url) async {
+    final clean = url.trim().replaceAll(RegExp(r'/+$'), '');
+    if (profiles.length <= 1) return;
+    profiles = profiles.where((p) => p.url != clean).toList();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kProfiles, jsonEncode(profiles.map((e) => e.toJson()).toList()));
+  }
+
+  Future<void> onAppResumed() async {
+    await refreshPermissions();
+    if (!isLoggedIn) return;
+    if (!sseConnected) {
+      _startLiveLoops();
+    }
+    unawaited(refreshAll().catchError((_) {}));
+  }
+
+  void _syncHomeWidget() {
+    final d = dashboard;
+    if (d == null) return;
+    final active = d.runningTasks.isNotEmpty ? d.runningTasks.first : null;
+    final statusText = d.guard.inDnd
+        ? '免打扰时段（${d.guard.dndLabel}）'
+        : (d.guard.phoneActive ? '手读冷却等待中' : '守护正常 · 自动避让');
+    unawaited(
+      NativeGuardBridge.updateHomeWidgetSnapshot(
+        todaySec: liveTodaySeconds,
+        goalMin: d.dailyGoalMinutes,
+        bookTitle: active?.bookTitle ?? '',
+        muted: d.guard.muted,
+        running: active != null && active.status == 'running',
+        cooldownMin: d.guard.cooldownMinutes,
+        statusText: statusText,
+      ),
+    );
+  }
+
   Future<void> setThemeMode(ThemeMode mode) async {
     themeMode = mode;
     notifyListeners();
@@ -332,6 +384,9 @@ class AppStore extends ChangeNotifier {
           notifyListeners();
         }
       },
+      onUnauthorized: () {
+        unawaited(logout());
+      },
       onEvent: (ev) {
         if (ev.name == 'guard_state' && dashboard != null) {
           dashboard = _copyDashWithGuard(dashboard!, GuardState.fromJson(ev.data));
@@ -401,6 +456,7 @@ class AppStore extends ChangeNotifier {
       weeklyDaily = results[1] as List<DailyPoint>;
       _dashFetchedAt = DateTime.now();
       notifyListeners();
+      _syncHomeWidget();
       unawaited(_persistSnapshot());
     } on ApiException catch (e) {
       if (e.statusCode == 401) {
@@ -570,10 +626,10 @@ class AppStore extends ChangeNotifier {
       final created = await api.createTask({
         'book_id': book.bookId,
         'book_title': book.title,
-        'target_minutes': 45,
+        'target_minutes': lastTargetMinutes,
         'schedule_type': 'manual',
         'cron_expr': '30 8 * * *',
-        'words_per_hour': 4.0,
+        'words_per_hour': lastWordsPerHour,
         'progress_sync_mode': 'cloud_latest',
         'on_finish_action': 'mark_stop',
         'auto_mark_finish': true,

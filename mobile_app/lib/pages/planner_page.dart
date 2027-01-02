@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_store.dart';
+import '../widgets/book_cover_tile.dart';
+import '../widgets/dnd_editor_sheet.dart';
 import '../widgets/gantt_timeline_24h.dart';
 import '../widgets/speed_calculator_sheet.dart';
 
@@ -389,7 +391,31 @@ class _PlannerPageState extends State<PlannerPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('作息避让方案', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('作息避让方案', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                        GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            showModalBottomSheet<bool>(
+                              context: context,
+                              isScrollControlled: true,
+                              useSafeArea: true,
+                              builder: (_) => DndEditorSheet(store: widget.store),
+                            );
+                          },
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.nights_stay_outlined, size: 14, color: primaryCol),
+                              const SizedBox(width: 4),
+                              Text('免打扰与冷却', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: primaryCol)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 9),
                     Row(
                       children: _presetMeta.map((p) {
@@ -658,15 +684,13 @@ class _PlannerPageState extends State<PlannerPage> {
         decoration: showTopDivider ? BoxDecoration(border: Border(top: BorderSide(color: borderCol))) : null,
         child: Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox(
-                width: 40,
-                height: 56,
-                child: task.coverUrl.isNotEmpty
-                    ? Image.network(task.coverUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _miniCover(task.bookTitle))
-                    : _miniCover(task.bookTitle),
-              ),
+            BookCoverTile(
+              bookId: task.bookId,
+              title: task.bookTitle,
+              coverUrl: task.coverUrl,
+              width: 40,
+              height: 56,
+              radius: 6,
             ),
             const SizedBox(width: 11),
             Expanded(
@@ -852,21 +876,4 @@ class _PlannerPageState extends State<PlannerPage> {
     );
   }
 
-  Widget _miniCover(String title) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF1D4ED8), Color(0xFF0D9488)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: Center(
-        child: Text(
-          title.isNotEmpty ? title.substring(0, 1) : '书',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
-        ),
-      ),
-    );
-  }
 }

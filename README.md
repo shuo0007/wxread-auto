@@ -2,26 +2,44 @@
 
 <img src="docs/brand-icon.png" alt="wxread-auto brand icon" width="96" height="96" />
 
-# wxread-auto v3.2
+# wxread-auto v3.3
 
-**微信读书刷时长助你成为霸榜“大佬”：微信读书自动阅读、主页空闲随机模式、700 万字自动测字控速、大白话交互时间表、高灵敏手机阅读检测与单书详细刷读记录全栈平台（React 19 精密极简 Web 工作台 + Flutter Android 原生 App）**
+**微信读书刷时长助你成为霸榜“大佬”：微信读书自动阅读、主页空闲随机模式、700 万字自动测字控速、大白话交互时间表、Android 4x1 桌面小组件、单机一键跳转微信扫码与高灵敏手机阅读检测全栈平台（React 19 精密极简 Web 工作台 + Flutter Android 原生 App）**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](backend/requirements.txt)
 [![React 19 + Vite 6](https://img.shields.io/badge/Web-React%2019%20%2B%20Tailwind%20v4-2563EB.svg)](web/)
 [![Node 20 VM](https://img.shields.io/badge/WRPA-Node%2020%20VM-339933.svg)](wrpa_sidecar/server.js)
-[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v3.2%20APK-02569B.svg)](mobile_app/)
+[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v3.3%20APK-02569B.svg)](mobile_app/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Multi--Stage%20Ready-2496ED.svg)](docker-compose.yml)
 
-**主页空闲随机随刷 · 全站统一小时制 · 交互式大白话时间表 · 零芯片封面排程卡 · 权限就绪自动折叠 · 0.8s + 可选无障碍高灵敏安卓守护**
+**防爆破登录锁 · 4x1 桌面小组件 · 单机保存二维码打开微信 · 书架实时停止与批量入池 · 交互式 7 日趋势 · 多节点测速切换 · 全功能 App 配置闭环**
 
-[v3.2 界面精修与根治修复](#v32-体验精修与大白话时间表升级) | [v3.1 核心亮点](#v31-全端体验升级与核心修复) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
+[v3.3 全栈体验与安全升级](#v33-全栈功能补齐安全加固与原生体验升级) | [v3.2 界面精修](#v32-体验精修与大白话时间表升级) | [v3.1 核心亮点](#v31-全端体验升级与核心修复) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
 
 </div>
 
 ---
 
-**wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与 Android 手机打造的**微信读书自动阅读与精细化排程平台**。后端内置 **Node 20 V8 VM 协议签名沙箱**、**SQLite WAL 持久连接池**、**HTTP/2 共享长连接客户端**与 **SSE 实时同步引擎**；前端于 **v3.0** 全面升级为 **React 19 + Vite 6 + Tailwind CSS v4 + TanStack Query/Virtual** 精密极简工作台，并与 **Flutter Android 原生 App** 保持统一设计语言与毫秒级数据同步，部署后同时提供 **桌面端工作台（`:26881`）**、**移动端纯触控 Web（`:26880`）** 以及 **Android 原生客户端**。
+**wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与 Android 手机打造的**微信读书自动阅读与精细化排程平台**。后端内置 **Node 20 V8 VM 协议签名沙箱**、**SQLite WAL 持久连接池**、**HTTP/2 共享长连接客户端**、**IP 登录防爆破限流器**与 **SSE 实时同步引擎**；前端采用 **React 19 + Vite 6 + Tailwind CSS v4 + TanStack Query/Virtual** 精密极简工作台，并与 **Flutter Android 原生 App（含 4x1 桌面小组件）** 保持统一设计语言与毫秒级数据同步，部署后同时提供 **桌面端工作台（`:26881`）**、**移动端纯触控 Web（`:26880`）** 以及 **Android 原生客户端**。
+
+---
+
+## v3.3 全栈功能补齐、安全加固与原生体验升级
+
+1. **后端防爆破安全加固与排程一致性修复**
+   - `POST /api/panel/login` 新增基于客户端 IP 的滑动窗口防爆破限流（15 分钟内连续 5 次密码错误触发 `429 Too Many Requests` + `Retry-After` 响应头，并通过已配置推送通道实时告警，同时汇总至 `/api/system/telemetry` 安全面板）。
+   - 修复跳过今日排程切片时 APScheduler 作业 ID（`alloc_slice_{id}`）清理不彻底问题，并将后端容量/上限提醒统一换算为小时制文案。
+   - 新增幂等接口 `POST /api/tasks/batch-add-smart`，支持书架批量将多本书一键纳入自动排程池。
+2. **Android 原生 App 全面闭环与桌面 4x1 小组件**
+   - **纯原生 4x1 桌面小组件**：直接在手机桌面查看今日阅读小时、目标达成率、当前在刷书名/状态，并支持一键「暂停挂机 / 恢复挂机」与实时刷新。
+   - **单机续期直达微信**：扫码弹窗新增「保存二维码并打开微信」按钮，一键将二维码高清写入相册并自动唤起微信扫一扫，单部手机即可无缝完成登录续期。
+   - **配置能力 100% 追平 Web**：App 端配齐三模式定时选择器（立即开刷 / 每天定时 / 单次定时）、`免打扰与手读冷却设置`、`阅读目标 / API Key / 推送 / 改密`、`全部执行记录`状态筛选页与`多服务器节点测速切换`；同时为所有「清除记录」操作增加二次确认弹窗。
+   - **守护与生命周期增强**：Android `WeReadDetectorHub` 自动同步服务端动态冷却时长、增加 25 秒息屏静默防抖；SSE 401 自动登出清理、App 回到前台自动重连刷新，并落地内存 LRU + 磁盘双层封面缓存 `BookCoverTile`。
+3. **书架、总览与桌面悬浮条交互升级（App + Web 同步）**
+   - **书架**：在刷书籍直接显示呼吸绿点与红色「停止」按钮，已建计划显示「已排」标签；新增「未读完 / 已建计划」快捷筛选、多维度排序、一键「批量入池」，快速开刷自动记住上次时长与配速（默认 `1h`）。
+   - **总览**：刷书进度超过 4 本自动折叠（支持一键展开/收起，App 支持右滑配置、左滑标已读完）；近 7 日柱状图支持点击任意日期柱高亮查看精确时长与目标达成率。
+   - **桌面端悬浮 Dock**：`LiveReadingDock` 收敛为右下角 `390px` 精致悬浮卡，不再遮挡书架与排程列表底部内容。
 
 ---
 
@@ -128,7 +146,7 @@
 
 ## Flutter Android 原生伴侣客户端
 
-项目在 [`mobile_app/`](mobile_app/) 提供了完整的 **Flutter Material 3 + Kotlin 原生 Android 客户端**（`v3.0.0`，包名 `com.wxreadauto.app`）：
+项目在 [`mobile_app/`](mobile_app/) 提供了完整的 **Flutter Material 3 + Kotlin 原生 Android 客户端**（`v3.3.0`，包名 `com.wxreadauto.app`）：
 
 - **直接安装**：前往本仓库 [GitHub Releases](https://github.com/shuo0007/wxread-auto/releases) 下载 `app-arm64-v8a-release.apk`（主流 64 位安卓手机推荐）或通用包 `app-release.apk`。
 - **v3.0 原生体验同步**：

@@ -453,7 +453,9 @@ class SchedulerService:
         local = await repo.get_today_local_seconds()
         today_sec = max(official or 0, local)
         if today_sec >= hard_cap_min * 60:
-            return True, f"今日阅读已达每日安全上限 {hard_cap_min} 分钟，已自动停止"
+            cap_h = hard_cap_min / 60.0
+            cap_label = f"{int(cap_h)}h" if abs(cap_h - round(cap_h)) < 0.01 else f"{cap_h:.1f}h"
+            return True, f"今日阅读已达每日安全上限 {cap_label}，已自动停止"
         return False, ""
 
     async def _find_next_queue_task(self, finished_task_id: int) -> int | None:

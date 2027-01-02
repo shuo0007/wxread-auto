@@ -24,6 +24,7 @@ export default function LogsPage({ onOpenBookDetail }: { onOpenBookDetail?: (boo
   const parentRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<string>('all');
   const [busy, setBusy] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const { data: logs = [], isLoading } = useQuery({
     queryKey: queryKeys.logs(status),
@@ -91,7 +92,12 @@ export default function LogsPage({ onOpenBookDetail }: { onOpenBookDetail?: (boo
             <DownloadSimple size={14} />
             导出 CSV
           </button>
-          <button type="button" disabled={busy} onClick={handleClear} className="ctrl-btn ctrl-btn-danger h-8 px-3 text-[12px]">
+          <button
+            type="button"
+            disabled={busy || logs.length === 0}
+            onClick={() => setConfirmClearOpen(true)}
+            className="ctrl-btn ctrl-btn-danger h-8 px-3 text-[12px]"
+          >
             <Trash size={14} />
             清除记录
           </button>
@@ -144,6 +150,45 @@ export default function LogsPage({ onOpenBookDetail }: { onOpenBookDetail?: (boo
                   </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {confirmClearOpen && (
+        <div
+          className="fixed inset-0 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          style={{ zIndex: 'var(--z-modal)' }}
+          onClick={() => setConfirmClearOpen(false)}
+        >
+          <div
+            className="surface w-full max-w-[360px] p-5"
+            style={{ boxShadow: 'var(--shadow-popover)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="m-0 text-[15px] font-semibold">清除全部执行记录</h3>
+            <p className="mt-2 mb-4 text-[13px] leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+              确定清空本地保存的全部执行记录吗？微信读书云端已同步的阅读时长不受影响。
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClearOpen(false)}
+                className="ctrl-btn ctrl-btn-secondary h-8 px-3 text-[12.5px]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setConfirmClearOpen(false);
+                  await handleClear();
+                }}
+                className="ctrl-btn ctrl-btn-danger h-8 px-3 text-[12.5px]"
+              >
+                确认清除
+              </button>
+            </div>
           </div>
         </div>
       )}

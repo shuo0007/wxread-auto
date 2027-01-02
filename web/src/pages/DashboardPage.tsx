@@ -318,6 +318,8 @@ export default function DashboardPage({
   const qc = useQueryClient();
   const toast = useToast();
   const [clearingLogs, setClearingLogs] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [progressExpanded, setProgressExpanded] = useState(false);
   const [updatingRandom, setUpdatingRandom] = useState(false);
   const [customHoursOpen, setCustomHoursOpen] = useState(false);
   const [customHoursVal, setCustomHoursVal] = useState('4');
@@ -338,6 +340,8 @@ export default function DashboardPage({
   for (const t of dashboard.running_tasks || []) runningById.set(t.id, t);
 
   const progressItems = dashboard.progress_books || [];
+  const visibleProgress = progressExpanded || progressItems.length <= 4 ? progressItems : progressItems.slice(0, 4);
+  const hiddenProgressCount = progressItems.length - visibleProgress.length;
   const fallbackBooks = progressItems.length === 0 ? books.slice(0, 4) : [];
 
   // Accurate guard title & subtitle (distinguishes DND vs phone-reading vs manual pause)
@@ -569,21 +573,33 @@ export default function DashboardPage({
         </div>
 
         {progressItems.length > 0 ? (
-          <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
-            {progressItems.map((item) => (
-              <ProgressBookRow
-                key={item.book_id}
-                item={item}
-                liveTask={runningById.get(item.task_id)}
-                dashboard={dashboard}
-                fetchedAt={fetchedAt}
-                onStart={onStartTask}
-                onStop={onStopTask}
-                onOpenDetail={onOpenBookDetail}
-                onToggleFinish={handleToggleFinish}
-              />
-            ))}
-          </div>
+          <>
+            <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+              {visibleProgress.map((item) => (
+                <ProgressBookRow
+                  key={item.book_id}
+                  item={item}
+                  liveTask={runningById.get(item.task_id)}
+                  dashboard={dashboard}
+                  fetchedAt={fetchedAt}
+                  onStart={onStartTask}
+                  onStop={onStopTask}
+                  onOpenDetail={onOpenBookDetail}
+                  onToggleFinish={handleToggleFinish}
+                />
+              ))}
+            </div>
+            {progressItems.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setProgressExpanded((v) => !v)}
+                className="hairline-t w-full cursor-pointer border-0 bg-transparent py-2.5 text-center text-[12px] font-medium transition-colors hover:bg-[var(--bg-subtle)]"
+                style={{ color: 'var(--accent)' }}
+              >
+                {progressExpanded ? '收起部分书籍' : `展开其余 ${hiddenProgressCount} 本`}
+              </button>
+            )}
+          </>
         ) : fallbackBooks.length > 0 ? (
           <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
             {fallbackBooks.map((b) => (
@@ -684,7 +700,7 @@ export default function DashboardPage({
               {stats?.rank_text || (stats?.source === 'official' ? '官方接口统计' : '本地任务统计')}
             </span>
           </div>
-          <WeeklyBars points={stats?.daily || []} />
+          <WeeklyBars points={stats?.daily || []} dailyGoalMinutes={dashboard.daily_goal_minutes} />
         </div>
 
         <div>
@@ -694,7 +710,7 @@ export default function DashboardPage({
               <button
                 type="button"
                 disabled={clearingLogs}
-                onClick={handleClearLogs}
+                onClick={() => setConfirmClearOpen(true)}
                 className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[12px]"
                 style={{ color: 'var(--danger)' }}
               >
@@ -743,6 +759,45 @@ export default function DashboardPage({
           )}
         </div>
       </section>
+
+      {confirmClearOpen && (
+        <div
+          className="fixed inset-0 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          style={{ zIndex: 'var(--z-modal)' }}
+          onClick={() => setConfirmClearOpen(false)}
+        >
+          <div
+            className="surface w-full max-w-[360px] p-5"
+            style={{ boxShadow: 'var(--shadow-popover)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="m-0 text-[15px] font-semibold">清除全部执行记录</h3>
+            <p className="mt-2 mb-4 text-[13px] leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+              确定清空本地保存的执行记录吗？微信读书云端已同步的阅读时长不受影响。
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClearOpen(false)}
+                className="ctrl-btn ctrl-btn-secondary h-8 px-3 text-[12.5px]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={clearingLogs}
+                onClick={async () => {
+                  setConfirmClearOpen(false);
+                  await handleClearLogs();
+                }}
+                className="ctrl-btn ctrl-btn-danger h-8 px-3 text-[12.5px]"
+              >
+                确认清除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

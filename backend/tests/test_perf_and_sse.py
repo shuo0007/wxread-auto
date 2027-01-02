@@ -232,3 +232,85 @@ def test_v31_analyze_mark_finish_book_detail_and_idle_random(tmp_path, monkeypat
         assert r_un.status_code == 200
         assert r_un.json()["is_finished"] is False
         assert ("32088687", True) in fake.marked
+
+
+def test_v33_login_rate_limit_batch_smart_and_skip_job_cleanup(tmp_path, monkeypatch):
+    import asyncio
+    from app.api import routes as api_routes
+    from app.models import repository as repo
+
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+
+    with TestClient(app) as client:
+        # 1. Login brute-force protection: 5 failures from same IP lock with 429 + Retry-After
+        bad_hdr = {"X-Forwarded-For": "203.0.113.77"}
+        for i in range(4):
+            r = client.post("/api/panel/login", json={"password": "wrong"}, headers=bad_hdr)
+            assert r.status_code == 401
+        r5 = client.post("/api/panel/login", json={"password": "wrong"}, headers=bad_hdr)
+        assert r5.status_code == 429
+        assert int(r5.headers.get("Retry-After", "0")) > 0
+        # Even right password from locked IP stays 429
+        r6 = client.post("/api/panel/login", json={"password": settings.panel_password}, headers=bad_hdr)
+        assert r6.status_code == 429
+
+        # Different IP logs in cleanly
+        good_hdr = {"X-Forwarded-For": "198.51.100.12"}
+        r_ok = client.post("/api/panel/login", json={"password": settings.panel_password}, headers=good_hdr)
+        assert r_ok.status_code == 200
+        hdr = {"Authorization": f"Bearer {r_ok.json()['token']}"}
+
+        # Telemetry surfaces blocked security count
+        tel = client.get("/api/system/telemetry", headers=hdr).json()
+        assert tel["security"]["login_blocked_count"] >= 2
+        assert tel["security"]["locked_ips"] >= 1
+
+        # 2. Seed books and batch-add to smart plan
+        async def _seed_books():
+            aid = await repo.upsert_account("1001", "书友", {"wr_vid": "1001", "wr_skey": "k"}, {"preset_id": "win11_edge_131"}, "valid")
+            await repo.save_books_cache(aid, [
+                {"bookId": "b1", "title": "书一", "author": "甲", "totalWords": 500000},
+                {"bookId": "b2", "title": "书二", "author": "乙", "totalWords": 600000},
+            ])
+        asyncio.run(_seed_books())
+
+        rb1 = client.post("/api/tasks/batch-add-smart", headers=hdr, json={"book_ids": ["b1", "b2"], "target_minutes": 60, "words_per_hour": 5.0})
+        assert rb1.status_code == 200
+        assert rb1.json()["created"] == 2 and rb1.json()["updated"] == 0
+        # Idempotent second call updates rather than duplicating
+        rb2 = client.post("/api/tasks/batch-add-smart", headers=hdr, json={"book_ids": ["b1", "b2"]})
+        assert rb2.status_code == 200
+        assert rb2.json()["created"] == 0 and rb2.json()["updated"] == 2
+        tasks = client.get("/api/tasks", headers=hdr).json()["tasks"]
+        assert len(tasks) == 2 and all(t["in_smart_plan"] == 1 for t in tasks)
+
+        # 3. Skip slice cleanly removes alloc_slice_{id} job from APScheduler
+        async def _seed_slice_and_job():
+            created = await repo.replace_pending_allocations(repo.cn_today_str(), [{
+                "task_id": tasks[0]["id"],
+                "book_id": "b1",
+                "book_title": "书一",
+                "slot_label": "测试窗",
+                "planned_start_at": "2099-01-02T23:50:00+08:00",
+                "planned_minutes": 30,
+                "planned_words": 20000,
+                "start_minute": 1430,
+                "end_minute": 1440,
+            }])
+            sid = created[0]["id"]
+            if api_routes.scheduler_service:
+                from apscheduler.triggers.date import DateTrigger
+                from datetime import datetime, timedelta, timezone
+                api_routes.scheduler_service.scheduler.add_job(
+                    lambda: None,
+                    trigger=DateTrigger(run_date=datetime.now(timezone.utc) + timedelta(hours=1)),
+                    id=f"alloc_slice_{sid}",
+                    replace_existing=True,
+                )
+            return sid
+
+        sid = asyncio.run(_seed_slice_and_job())
+        assert api_routes.scheduler_service.scheduler.get_job(f"alloc_slice_{sid}") is not None
+        r_skip = client.post(f"/api/smart-plan/slices/{sid}/skip", headers=hdr)
+        assert r_skip.status_code == 200
+        assert api_routes.scheduler_service.scheduler.get_job(f"alloc_slice_{sid}") is None

@@ -81,11 +81,11 @@ export function LiveReadingDock({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed right-3 bottom-[72px] left-3 lg:right-6 lg:bottom-4 lg:left-[252px]"
+          className="fixed right-3 bottom-[72px] left-3 lg:right-6 lg:bottom-5 lg:left-auto lg:w-[390px]"
           style={{ zIndex: 'var(--z-dock)' }}
         >
           <div
-            className="mx-auto flex max-w-[960px] items-center gap-3 rounded-xl border px-3.5 py-2.5 backdrop-blur-md"
+            className="flex items-center gap-3 rounded-xl border px-3.5 py-2.5 backdrop-blur-md"
             style={{
               backgroundColor: 'var(--dock-bg)',
               borderColor: 'var(--border-strong)',

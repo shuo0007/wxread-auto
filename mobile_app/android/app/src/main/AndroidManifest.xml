@@ -81,6 +81,20 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".WeReadHomeWidgetProvider"
+            android:exported="true"
+            android:label="wxread-auto 今日阅读">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.wxreadauto.app.WIDGET_TOGGLE_PAUSE" />
+                <action android:name="com.wxreadauto.app.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wxread_widget_info" />
+        </receiver>
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
@@ -88,6 +102,7 @@
 
     <queries>
         <package android:name="com.tencent.weread" />
+        <package android:name="com.tencent.mm" />
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />

@@ -4,14 +4,19 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.os.Process
+import android.provider.MediaStore
 import android.provider.Settings
+import java.io.File
+import java.io.FileOutputStream
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -24,6 +29,7 @@ class MainActivity : FlutterActivity() {
         const val KEY_TOKEN = "token"
         const val KEY_TILE_MUTED = "tile_muted"
         const val KEY_AUTO_START_GUARD = "auto_start_guard"
+        const val KEY_COOLDOWN_MIN = "guard_cooldown_minutes"
         private const val REQ_POST_NOTIFICATIONS = 26882
     }
 
@@ -119,6 +125,41 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "isGuardRunning" -> result.success(WeReadGuardService.isRunning)
+                    "getCacheDir" -> result.success(cacheDir.absolutePath)
+                    "saveQrAndOpenWeChat" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(mapOf("saved" to false, "openedWeChat" to false))
+                        } else {
+                            val saved = savePngToGallery(bytes)
+                            val opened = launchWeChat()
+                            result.success(mapOf("saved" to saved, "openedWeChat" to opened))
+                        }
+                    }
+                    "updateHomeWidgetSnapshot" -> {
+                        val todaySec = (call.argument<Number>("todaySec"))?.toInt() ?: 0
+                        val goalMin = (call.argument<Number>("goalMin"))?.toInt() ?: 120
+                        val bookTitle = call.argument<String>("bookTitle") ?: ""
+                        val muted = call.argument<Boolean>("muted") ?: false
+                        val running = call.argument<Boolean>("running") ?: false
+                        val cooldownMin = (call.argument<Number>("cooldownMin"))?.toInt() ?: 0
+                        val statusText = call.argument<String>("statusText") ?: ""
+                        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        val ed = prefs.edit()
+                            .putInt(WeReadHomeWidgetProvider.KEY_WIDGET_TODAY_SEC, todaySec)
+                            .putInt(WeReadHomeWidgetProvider.KEY_WIDGET_GOAL_MIN, goalMin)
+                            .putString(WeReadHomeWidgetProvider.KEY_WIDGET_BOOK_TITLE, bookTitle)
+                            .putBoolean(WeReadHomeWidgetProvider.KEY_WIDGET_MUTED, muted)
+                            .putBoolean(KEY_TILE_MUTED, muted)
+                            .putBoolean(WeReadHomeWidgetProvider.KEY_WIDGET_RUNNING, running)
+                            .putString(WeReadHomeWidgetProvider.KEY_WIDGET_STATUS_TEXT, statusText)
+                        if (cooldownMin in 2..60) {
+                            ed.putInt(KEY_COOLDOWN_MIN, cooldownMin)
+                        }
+                        ed.apply()
+                        WeReadHomeWidgetProvider.refreshAllWidgets(this)
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -243,6 +284,48 @@ class MainActivity : FlutterActivity() {
             val now = System.currentTimeMillis()
             val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 60_000, now)
             stats != null && stats.isNotEmpty()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun savePngToGallery(bytes: ByteArray): Boolean {
+        val fileName = "wxread_login_${System.currentTimeMillis()}.png"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/wxread-auto")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                true
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "wxread-auto")
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, fileName)
+                FileOutputStream(outFile).use { it.write(bytes) }
+                @Suppress("DEPRECATION")
+                sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(outFile)))
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun launchWeChat(): Boolean {
+        return try {
+            val launch = packageManager.getLaunchIntentForPackage("com.tencent.mm") ?: return false
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launch)
+            true
         } catch (_: Throwable) {
             false
         }

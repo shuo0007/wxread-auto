@@ -128,7 +128,44 @@ class WxReadApiClient {
   Future<Map<String, dynamic>> fetchTelemetry() => _req('GET', '/system/telemetry');
   Future<Map<String, dynamic>> fetchSettings() => _req('GET', '/settings');
   Future<void> updateSettings(Map<String, dynamic> body) => _req('PUT', '/settings', body: body);
+  Future<Map<String, dynamic>> autoFetchApiKey() => _req('POST', '/settings/auto-apikey');
+  Future<Map<String, dynamic>> testPush() => _req('POST', '/settings/test-push');
   Future<void> clearLogs() => _req('DELETE', '/logs');
+
+  Future<List<RunLogItem>> fetchLogs({String status = 'all', int limit = 100}) async {
+    final qs = status.isNotEmpty && status != 'all' ? '?status=${Uri.encodeComponent(status)}&limit=$limit' : '?limit=$limit';
+    final res = await _req('GET', '/logs$qs');
+    return (res['logs'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(RunLogItem.fromJson).toList();
+  }
+
+  Future<Map<String, dynamic>> batchAddSmartPlan({
+    required List<String> bookIds,
+    int targetMinutes = 60,
+    double wordsPerHour = 4.0,
+    bool inSmartPlan = true,
+  }) =>
+      _req('POST', '/tasks/batch-add-smart', body: {
+        'book_ids': bookIds,
+        'target_minutes': targetMinutes,
+        'words_per_hour': wordsPerHour,
+        'in_smart_plan': inSmartPlan,
+      });
+
+  static Future<int?> pingServerMs(String serverUrl) async {
+    final clean = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (clean.isEmpty) return null;
+    final sw = Stopwatch()..start();
+    final client = http.Client();
+    try {
+      final r = await client.get(Uri.parse('$clean/api/health')).timeout(const Duration(seconds: 4));
+      sw.stop();
+      return r.statusCode == 200 ? sw.elapsedMilliseconds : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
 
   Future<Map<String, dynamic>> fetchQr({bool reauth = false}) => _req('GET', '/weauth/qr?reauth=${reauth ? 'true' : 'false'}');
   Future<Map<String, dynamic>> pollQr(String uid) => _req('GET', '/weauth/poll?uid=${Uri.encodeComponent(uid)}');

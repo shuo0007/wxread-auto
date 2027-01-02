@@ -218,7 +218,7 @@ export function useTaskMutations() {
       const created = await api.createTask({
         book_id: String(book.book_id),
         book_title: book.title || String(book.book_id),
-        target_minutes: 45,
+        target_minutes: 60,
         schedule_type: 'manual',
         cron_expr: '30 8 * * *',
         words_per_hour: 4.0,

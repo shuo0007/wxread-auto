@@ -89,4 +89,49 @@ class NativeGuardBridge {
       return false;
     }
   }
+
+  static Future<String?> getCacheDir() async {
+    try {
+      return await _channel.invokeMethod<String>('getCacheDir');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, bool>> saveQrAndOpenWeChat(Uint8List pngBytes) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'saveQrAndOpenWeChat',
+        {'bytes': pngBytes},
+      );
+      return {
+        'saved': raw?['saved'] == true,
+        'openedWeChat': raw?['openedWeChat'] == true,
+      };
+    } catch (_) {
+      return const {'saved': false, 'openedWeChat': false};
+    }
+  }
+
+  static Future<void> updateHomeWidgetSnapshot({
+    required int todaySec,
+    required int goalMin,
+    required String bookTitle,
+    required bool muted,
+    required bool running,
+    int cooldownMin = 0,
+    String statusText = '',
+  }) async {
+    try {
+      await _channel.invokeMethod('updateHomeWidgetSnapshot', {
+        'todaySec': todaySec,
+        'goalMin': goalMin,
+        'bookTitle': bookTitle,
+        'muted': muted,
+        'running': running,
+        'cooldownMin': cooldownMin,
+        'statusText': statusText,
+      });
+    } catch (_) {}
+  }
 }

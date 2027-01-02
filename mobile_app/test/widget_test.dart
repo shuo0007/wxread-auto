@@ -5,14 +5,20 @@ import 'package:wxread_auto/core/theme.dart';
 import 'package:wxread_auto/main.dart';
 import 'package:wxread_auto/models/models.dart';
 import 'package:wxread_auto/pages/dashboard_page.dart';
+import 'package:wxread_auto/pages/logs_page.dart';
 import 'package:wxread_auto/pages/planner_page.dart';
 import 'package:wxread_auto/pages/settings_page.dart';
+import 'package:wxread_auto/pages/shelf_page.dart';
 import 'package:wxread_auto/state/app_store.dart';
+import 'package:wxread_auto/widgets/book_cover_tile.dart';
+import 'package:wxread_auto/widgets/dnd_editor_sheet.dart';
 import 'package:wxread_auto/widgets/dual_ring_gauge.dart';
 import 'package:wxread_auto/widgets/gantt_timeline_24h.dart';
 import 'package:wxread_auto/widgets/live_reading_dock.dart';
 import 'package:wxread_auto/widgets/motion.dart';
 import 'package:wxread_auto/widgets/permission_onboarding_sheet.dart';
+import 'package:wxread_auto/widgets/reading_bar_chart.dart';
+import 'package:wxread_auto/widgets/reading_goals_sheet.dart';
 
 void main() {
   testWidgets('Server login page renders brand badge and remember-password toggle', (tester) async {
@@ -318,6 +324,146 @@ void main() {
     expect(find.text('1. 允许状态栏提醒'), findsOneWidget);
     expect(find.text('2. 允许后台无限制运行'), findsOneWidget);
     expect(find.text('3. 允许识别微信读书前台'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('v3.3 BookCoverTile and interactive ReadingBarChart tap highlight work cleanly', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: Column(
+            children: [
+              BookCoverTile(bookId: '32088687', title: '蛊真人', coverUrl: ''),
+              ReadingBarChart(
+                dailyGoalMinutes: 120,
+                points: [
+                  DailyPoint(date: '2027-01-01', label: '01-01', seconds: 3600),
+                  DailyPoint(date: '2027-01-02', label: '01-02', seconds: 7200),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('蛊'), findsOneWidget);
+    expect(find.text('目标达成 100%'), findsNothing);
+    await tester.tap(find.text('01-02'));
+    await tester.pumpAndSettle();
+    expect(find.text('目标达成 100%'), findsOneWidget);
+  });
+
+  testWidgets('v3.3 DashboardPage collapses >4 progress books and guards clearLogs with confirm dialog', (tester) async {
+    final store = AppStore();
+    store.dashboard = DashboardData(
+      dailyGoalMinutes: 120,
+      progressBooks: List.generate(
+        6,
+        (i) => ProgressBookItem(
+          bookId: 'b$i',
+          bookTitle: '测试书 $i',
+          taskId: i + 1,
+          status: 'idle',
+          statusLabel: '空闲中',
+          progressPct: 10.0 * (i + 1),
+          totalWords: 100000,
+          targetMinutes: 60,
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: DashboardPage(store: store, onSwitchTab: (_) {})),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('展开其余 2 本'));
+    await tester.pumpAndSettle();
+    expect(find.text('展开其余 2 本'), findsOneWidget);
+    await tester.tap(find.text('展开其余 2 本'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起部分书籍'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('清除记录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除记录'));
+    await tester.pumpAndSettle();
+    expect(find.text('清除全部执行记录'), findsOneWidget);
+    expect(find.text('确认清除'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    store.dispose();
+  });
+
+  testWidgets('v3.3 ShelfPage shows running stop button, planned tag, and batch mode bar', (tester) async {
+    final store = AppStore();
+    store.books = const [
+      BookItem(bookId: 'b1', title: '蛊真人', author: '蛊真人', totalWords: 7337000, progressPct: 12.0),
+      BookItem(bookId: 'b2', title: '三体', author: '刘慈欣', totalWords: 880000, progressPct: 50.0),
+    ];
+    store.tasks = const [
+      TaskItem(id: 1, bookId: 'b1', bookTitle: '蛊真人', status: 'running', statusLabel: '刷读中'),
+      TaskItem(id: 2, bookId: 'b2', bookTitle: '三体', status: 'idle', statusLabel: '空闲中'),
+    ];
+    store.dashboard = const DashboardData(
+      runningTasks: [
+        TaskItem(id: 1, bookId: 'b1', bookTitle: '蛊真人', status: 'running', statusLabel: '刷读中'),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: ShelfPage(store: store)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('停止'), findsOneWidget);
+    expect(find.text('已排'), findsOneWidget);
+    expect(find.text('批量'), findsOneWidget);
+
+    await tester.tap(find.text('批量'));
+    await tester.pump();
+    expect(find.text('加入自动排程池'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('v3.3 DndEditorSheet, ReadingGoalsSheet, and LogsPage render cleanly', (tester) async {
+    final store = AppStore();
+    store.settingsMap = {'daily_goal_minutes': 180, 'push_channel': ''};
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: DndEditorSheet(store: store)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('免打扰与手读冷却设置'), findsOneWidget);
+    expect(find.text('添加时段'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: ReadingGoalsSheet(store: store)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('阅读目标、校准与通知'), findsOneWidget);
+    expect(find.text('自动获取'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: LogsPage(store: store),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('全部执行记录'), findsOneWidget);
     store.dispose();
   });
 }

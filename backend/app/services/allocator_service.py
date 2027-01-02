@@ -358,7 +358,10 @@ def plan_daily_allocations(
     allocated_minutes = sum(s["planned_minutes"] for s in slices)
     capacity_warning = ""
     if eligible and eff_budget > 0 and allocated_minutes < min(eff_budget, sum(e["max_need_min"] for e in eligible)):
-        capacity_warning = f"今日剩余可用作息窗口容量约 {slot_capacity} 分钟，已安排 {allocated_minutes} 分钟（目标剩余预算 {eff_budget} 分钟）"
+        capacity_warning = (
+            f"今日剩余可用作息窗口容量约 {slot_capacity / 60:.1f}h，"
+            f"已安排 {allocated_minutes / 60:.1f}h（目标剩余 {eff_budget / 60:.1f}h）"
+        )
 
     book_etas = []
     for e in eligible:

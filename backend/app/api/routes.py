@@ -20,6 +20,7 @@ from ..core.client_registry import client_registry
 from ..core.config import settings
 from ..core.env_factory import BrowserEnvFactory, BrowserEnvProfile, DEVICE_PRESETS
 from ..core.event_bus import event_bus
+from ..core.rate_limit import login_rate_limiter
 from ..core.telemetry import telemetry
 from ..core.weread_client import WeReadAuthError, WeReadClient
 from ..core.wrpa_client import WrpaClient
@@ -42,6 +43,7 @@ from .schemas import (
     PanelLoginReq,
     SettingsUpdateReq,
     SmartPlanUpdateReq,
+    TaskBatchAddSmartReq,
     TaskBatchReq,
     TaskCreateReq,
     TaskUpdateReq,
@@ -228,12 +230,47 @@ async def _get_client_for_account(account: dict[str, Any] | None = None) -> tupl
     return client, acct
 
 
+async def _notify_login_lockout(ip: str) -> None:
+    try:
+        cfg = await repo.get_settings_map()
+        ch = cfg.get("push_channel", "")
+        tgt = cfg.get("push_target", "")
+        if ch and tgt:
+            await send_push_notification(
+                ch,
+                tgt,
+                "wxread-auto 安全告警",
+                f"检测到异常登录爆破（来源 IP: {ip}），已自动临时锁定 15 分钟。",
+            )
+    except Exception:
+        pass
+
+
 @router.post("/panel/login")
-async def panel_login(req: PanelLoginReq):
+async def panel_login(req: PanelLoginReq, request: Request):
+    ip = login_rate_limiter.extract_client_ip(request)
+    allowed, retry_after = login_rate_limiter.check_allowed(ip)
+    if not allowed:
+        mins = max(1, (retry_after + 59) // 60)
+        raise HTTPException(
+            status_code=429,
+            detail=f"连续密码错误次数过多，请 {mins} 分钟后再试",
+            headers={"Retry-After": str(retry_after)},
+        )
     cfg = await repo.get_settings_map()
     expected = cfg.get("panel_password") or settings.panel_password
     if req.password != expected:
-        raise HTTPException(status_code=401, detail="管理密码错误")
+        remaining, newly_locked, lock_sec = login_rate_limiter.record_failure(ip)
+        if newly_locked:
+            asyncio.create_task(_notify_login_lockout(ip))
+            mins = max(1, (lock_sec + 59) // 60)
+            raise HTTPException(
+                status_code=429,
+                detail=f"连续密码错误次数过多，已锁定 {mins} 分钟",
+                headers={"Retry-After": str(lock_sec)},
+            )
+        raise HTTPException(status_code=401, detail=f"管理密码错误（还可尝试 {remaining} 次）")
+    login_rate_limiter.record_success(ip)
     return {"token": create_panel_token()}
 
 
@@ -720,6 +757,60 @@ async def batch_toggle_tasks(req: TaskBatchReq, _: str = Depends(require_panel_a
     return {"updated": count, "enabled": req.enabled}
 
 
+@router.post("/tasks/batch-add-smart")
+async def batch_add_smart_tasks(req: TaskBatchAddSmartReq, _: str = Depends(require_panel_auth)):
+    acct = await repo.get_primary_account()
+    existing_tasks, books = await asyncio.gather(repo.list_tasks(), repo.list_books_cache())
+    tasks_by_book: dict[str, dict[str, Any]] = {}
+    for t in existing_tasks:
+        bid = str(t.get("book_id") or "")
+        if bid and bid not in tasks_by_book:
+            tasks_by_book[bid] = t
+    books_map = {str(b["book_id"]): b for b in books}
+
+    seen: set[str] = set()
+    created = 0
+    updated = 0
+    in_smart_int = 1 if req.in_smart_plan else 0
+
+    for raw_bid in req.book_ids:
+        bid = str(raw_bid or "").strip()
+        if not bid or bid in seen:
+            continue
+        seen.add(bid)
+        ex = tasks_by_book.get(bid)
+        if ex:
+            patch: dict[str, Any] = {"enabled": 1, "in_smart_plan": in_smart_int}
+            if ex.get("status") in ("failed", "paused_auth_expired", "stopped", "interrupted"):
+                patch["status"] = "idle"
+                patch["last_error"] = ""
+            await repo.update_task(int(ex["id"]), patch)
+            updated += 1
+        else:
+            b = books_map.get(bid) or {}
+            data = {
+                "account_id": acct["id"] if acct else 1,
+                "book_id": bid,
+                "book_title": str(b.get("title") or bid),
+                "target_minutes": req.target_minutes,
+                "schedule_type": "manual",
+                "cron_expr": "30 8 * * *",
+                "words_per_hour": req.words_per_hour,
+                "progress_sync_mode": "cloud_latest",
+                "on_finish_action": "mark_stop",
+                "auto_mark_finish": True,
+                "in_smart_plan": req.in_smart_plan,
+                "enabled": True,
+            }
+            await repo.create_task(data)
+            created += 1
+
+    if scheduler_service:
+        await _get_allocator().rebuild_today_plan(scheduler=scheduler_service)
+    event_bus.publish("task_update", {"batch_add_smart": True, "created": created, "updated": updated})
+    return {"ok": True, "created": created, "updated": updated, "total": created + updated}
+
+
 @router.get("/tasks")
 async def get_tasks(_: str = Depends(require_panel_auth)):
     tasks, books = await asyncio.gather(repo.list_tasks(), repo.list_books_cache())
@@ -923,7 +1014,7 @@ async def skip_smart_slice(slice_id: int, _: str = Depends(require_panel_auth)):
         raise HTTPException(status_code=404, detail="时段切片不存在")
     await repo.update_daily_allocation(slice_id, {"status": "skipped"})
     if scheduler_service is not None:
-        job = scheduler_service.scheduler.get_job(f"smart_slice_{slice_id}")
+        job = scheduler_service.scheduler.get_job(f"alloc_slice_{slice_id}")
         if job:
             job.remove()
     event_bus.publish("slice_update", {"slice_id": slice_id, "status": "skipped"})
@@ -973,6 +1064,7 @@ async def get_system_telemetry(_: str = Depends(require_panel_auth)):
     snap["wrpa_sidecar"] = wrpa_metrics
     snap["sse_subscribers"] = event_bus.subscriber_count
     snap["running_tasks_count"] = len(scheduler_service.running_tasks) if scheduler_service else 0
+    snap["security"] = login_rate_limiter.snapshot()
     return snap
 
 

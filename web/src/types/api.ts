@@ -267,6 +267,12 @@ export interface TelemetryData {
   chapter_cache?: { hit_rate_pct?: number; hits?: number; misses?: number };
   sse_subscribers?: number;
   running_tasks_count?: number;
+  security?: {
+    locked_ips?: number;
+    failed_tracked_ips?: number;
+    max_failures?: number;
+    window_seconds?: number;
+  };
 }
 
 export interface BookAnalyzeResult {

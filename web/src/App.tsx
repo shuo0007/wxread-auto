@@ -343,8 +343,11 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
             {tab === 'shelf' && (
               <ShelfPage
                 books={booksQ.data || []}
+                runningTasks={dash?.running_tasks || []}
+                tasks={tasksQ.data || []}
                 loading={booksQ.isLoading}
                 onQuickStart={(b) => quickStartBook.mutate(b)}
+                onStopTask={(id) => stopTask.mutate(id)}
                 onConfigure={(b) => setConfigTarget({ book: b, runImmediately: true })}
                 onOpenDetail={(bid) => setDetailBookId(bid)}
               />

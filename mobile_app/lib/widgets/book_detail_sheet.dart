@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_store.dart';
+import 'book_cover_tile.dart';
 import 'speed_calculator_sheet.dart';
 
 class BookDetailSheet extends StatefulWidget {
@@ -190,15 +191,13 @@ class _BookDetailSheetState extends State<BookDetailSheet> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(7),
-                        child: SizedBox(
-                          width: 52,
-                          height: 72,
-                          child: b.coverUrl.isNotEmpty
-                              ? Image.network(b.coverUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _fallbackCover(b.title))
-                              : _fallbackCover(b.title),
-                        ),
+                      BookCoverTile(
+                        bookId: b.bookId,
+                        title: b.title.isNotEmpty ? b.title : widget.initialTitle,
+                        coverUrl: b.coverUrl,
+                        width: 52,
+                        height: 72,
+                        radius: 7,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -456,13 +455,4 @@ class _BookDetailSheetState extends State<BookDetailSheet> {
       ),
     );
   }
-
-  Widget _fallbackCover(String title) => Container(
-        color: AppColors.lightPrimary,
-        alignment: Alignment.center,
-        child: Text(
-          title.isNotEmpty ? title.substring(0, 1) : '书',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 18),
-        ),
-      );
 }

@@ -58,6 +58,13 @@ class TaskBatchReq(BaseModel):
     enabled: bool
 
 
+class TaskBatchAddSmartReq(BaseModel):
+    book_ids: list[str] = Field(min_length=1, max_length=200)
+    target_minutes: int = Field(default=60, ge=10, le=720)
+    words_per_hour: float = Field(default=4.0, ge=0.3, le=50.0)
+    in_smart_plan: bool = True
+
+
 class BookEstimateReq(BaseModel):
     total_words: int | None = Field(default=None, ge=0)
     read_words: int | None = Field(default=None, ge=0)

@@ -20,8 +20,12 @@ class WeReadMuteTileService : TileService() {
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val currentlyPaused = prefs.getBoolean(MainActivity.KEY_TILE_MUTED, false)
         val nextPaused = !currentlyPaused
-        prefs.edit().putBoolean(MainActivity.KEY_TILE_MUTED, nextPaused).apply()
+        prefs.edit()
+            .putBoolean(MainActivity.KEY_TILE_MUTED, nextPaused)
+            .putBoolean(WeReadHomeWidgetProvider.KEY_WIDGET_MUTED, nextPaused)
+            .apply()
         refreshTileUi()
+        WeReadHomeWidgetProvider.refreshAllWidgets(this)
 
         Thread {
             val path = if (nextPaused) "/api/guard/mute" else "/api/guard/resume"
@@ -32,9 +36,13 @@ class WeReadMuteTileService : TileService() {
             }
             val ok = sendTileRequest(path, body)
             if (!ok) {
-                prefs.edit().putBoolean(MainActivity.KEY_TILE_MUTED, currentlyPaused).apply()
+                prefs.edit()
+                    .putBoolean(MainActivity.KEY_TILE_MUTED, currentlyPaused)
+                    .putBoolean(WeReadHomeWidgetProvider.KEY_WIDGET_MUTED, currentlyPaused)
+                    .apply()
             }
             refreshTileUi()
+            WeReadHomeWidgetProvider.refreshAllWidgets(this)
         }.start()
     }
 

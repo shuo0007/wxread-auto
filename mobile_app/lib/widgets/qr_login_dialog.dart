@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../core/native_guard.dart';
 import '../state/app_store.dart';
 
 class QrLoginDialog extends StatefulWidget {
@@ -15,11 +19,13 @@ class QrLoginDialog extends StatefulWidget {
 }
 
 class _QrLoginDialogState extends State<QrLoginDialog> {
+  final GlobalKey _qrKey = GlobalKey();
   String? _svgString;
   String _uid = '';
   String _status = '正在生成微信扫码二维码...';
   bool _needOtp = false;
   bool _closed = false;
+  bool _savingQr = false;
   final _otpCtrl = TextEditingController();
 
   @override
@@ -50,11 +56,46 @@ class _QrLoginDialogState extends State<QrLoginDialog> {
       setState(() {
         _uid = (res['uid'] ?? '').toString();
         _svgString = svg;
-        _status = '请使用微信扫一扫登录';
+        _status = '请使用微信扫一扫，或点击下方存相册识别';
       });
       _pollLoop();
     } catch (e) {
       if (!_closed) setState(() => _status = '获取二维码失败: $e');
+    }
+  }
+
+  Future<void> _saveAndOpenWeChat() async {
+    if (_savingQr) return;
+    HapticFeedback.lightImpact();
+    setState(() => _savingQr = true);
+    try {
+      final boundary = _qrKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) {
+        if (mounted) setState(() => _status = '二维码尚未渲染完成，请稍候再试');
+        return;
+      }
+      final img = await boundary.toImage(pixelRatio: 3.0);
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) return;
+      final bytes = byteData.buffer.asUint8List();
+      final res = await NativeGuardBridge.saveQrAndOpenWeChat(bytes);
+      final saved = res['saved'] == true;
+      final opened = res['openedWeChat'] == true;
+      if (mounted) {
+        setState(() {
+          if (saved && opened) {
+            _status = '二维码已存入相册，请在微信「扫一扫 -> 相册」选择识别';
+          } else if (saved) {
+            _status = '二维码已存入相册（Pictures/wxread-auto），请打开微信相册扫码';
+          } else {
+            _status = '保存失败，请尝试截图后在微信相册识别';
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = '保存二维码出错: $e');
+    } finally {
+      if (mounted) setState(() => _savingQr = false);
     }
   }
 
@@ -104,21 +145,37 @@ class _QrLoginDialogState extends State<QrLoginDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final hasQr = _svgString != null && _svgString!.isNotEmpty;
     return AlertDialog(
-      title: const Text('微信扫码登录 / 续期'),
+      title: const Text('微信扫码登录 / 续期', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_svgString != null && _svgString!.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-              child: SvgPicture.string(_svgString!, width: 200, height: 200),
+          if (hasQr)
+            RepaintBoundary(
+              key: _qrKey,
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                child: SvgPicture.string(_svgString!, width: 200, height: 200),
+              ),
             )
           else
             const SizedBox(height: 140, child: Center(child: CircularProgressIndicator())),
           const SizedBox(height: 12),
-          Text(_status, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+          Text(_status, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5)),
+          if (hasQr && !_needOtp) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 38,
+              child: FilledButton.icon(
+                onPressed: _savingQr ? null : _saveAndOpenWeChat,
+                icon: const Icon(Icons.photo_library_outlined, size: 16),
+                label: Text(_savingQr ? '正在保存...' : '保存二维码并打开微信', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
           if (_needOtp) ...[
             const SizedBox(height: 12),
             TextField(controller: _otpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '6 位验证码')),

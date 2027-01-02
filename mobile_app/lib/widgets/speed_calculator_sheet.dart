@@ -41,6 +41,8 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
   late String _onFinish;
   late bool _inSmartPlan;
   late bool _enabled;
+  late TimeOfDay _dailyTime;
+  late DateTime _onceDateTime;
   late TextEditingController _daysCtrl;
   late TextEditingController _hoursCtrl;
   bool _autoFetching = false;
@@ -54,13 +56,17 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
     _totalWords = t?.totalWords ?? widget.initialTotalWords;
     final pct = t?.progressPct ?? widget.initialProgressPct;
     _readWords = _totalWords > 0 ? (_totalWords * (pct.clamp(0, 100) / 100.0)).round() : 0;
-    _wph = (t?.wordsPerHour ?? 4.0).clamp(0.3, 50.0);
-    _targetMinutes = (t?.targetMinutes ?? 60).clamp(10, 720);
+    _wph = (t?.wordsPerHour ?? widget.store.lastWordsPerHour).clamp(0.3, 50.0);
+    _targetMinutes = (t?.targetMinutes ?? widget.store.lastTargetMinutes).clamp(10, 720);
     _scheduleType = t?.scheduleType ?? (widget.runImmediately ? 'manual' : 'daily');
     _syncMode = t?.progressSyncMode ?? 'cloud_latest';
     _onFinish = t?.onFinishAction ?? 'mark_stop';
     _inSmartPlan = t?.inSmartPlan ?? false;
     _enabled = t?.enabled ?? true;
+    _dailyTime = _parseCronTime(t?.cronExpr ?? '30 8 * * *');
+    final parsedOnce = (t != null && t.runAt.isNotEmpty) ? DateTime.tryParse(t.runAt)?.toLocal() : null;
+    final defaultOnce = DateTime.now().add(const Duration(hours: 1));
+    _onceDateTime = (parsedOnce != null && parsedOnce.isAfter(DateTime.now())) ? parsedOnce : defaultOnce;
     _daysCtrl = TextEditingController(text: (t?.targetFinishDays ?? 0) > 0 ? '${t!.targetFinishDays}' : '');
     _hoursCtrl = TextEditingController(text: _formatHourInput(_targetMinutes));
     if (_totalWords <= 0) {
@@ -72,6 +78,49 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
     final h = mins / 60.0;
     if ((h - h.roundToDouble()).abs() < 0.01) return '${h.round()}';
     return h.toStringAsFixed(1);
+  }
+
+  TimeOfDay _parseCronTime(String cron) {
+    final parts = cron.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2) {
+      final m = int.tryParse(parts[0]) ?? 30;
+      final h = int.tryParse(parts[1]) ?? 8;
+      return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
+    }
+    return const TimeOfDay(hour: 8, minute: 30);
+  }
+
+  String _fmtTod(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  String _fmtDateTime(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _pickDailyTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _dailyTime);
+    if (picked != null && mounted) {
+      HapticFeedback.selectionClick();
+      setState(() => _dailyTime = picked);
+    }
+  }
+
+  Future<void> _pickOnceDateTime() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _onceDateTime.isAfter(now) ? _onceDateTime : now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (date == null || !mounted) return;
+    final tod = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_onceDateTime),
+    );
+    if (tod == null || !mounted) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _onceDateTime = DateTime(date.year, date.month, date.day, tod.hour, tod.minute);
+    });
   }
 
   Future<void> _autoHydrateWords() async {
@@ -110,10 +159,15 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
     setState(() => _saving = true);
     try {
       final days = int.tryParse(_daysCtrl.text.trim()) ?? 0;
+      final cronStr = '${_dailyTime.minute} ${_dailyTime.hour} * * *';
+      final runAtIso = _scheduleType == 'once'
+          ? '${_onceDateTime.year}-${_onceDateTime.month.toString().padLeft(2, '0')}-${_onceDateTime.day.toString().padLeft(2, '0')}T${_onceDateTime.hour.toString().padLeft(2, '0')}:${_onceDateTime.minute.toString().padLeft(2, '0')}:00+08:00'
+          : '';
       final body = <String, dynamic>{
         'target_minutes': _targetMinutes.clamp(10, 720),
         'schedule_type': _scheduleType,
-        'cron_expr': widget.existingTask?.cronExpr ?? '30 8 * * *',
+        'cron_expr': cronStr,
+        if (_scheduleType == 'once') 'run_at': runAtIso,
         'words_per_hour': double.parse(_wph.toStringAsFixed(2)),
         'target_finish_days': days,
         'progress_sync_mode': _syncMode,
@@ -122,6 +176,7 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
         'in_smart_plan': _inSmartPlan,
         'enabled': _enabled,
       };
+      await widget.store.rememberBookConfig(_targetMinutes, _wph);
       if (widget.existingTask != null) {
         await widget.store.api.updateTask(widget.existingTask!.id, body);
       } else {
@@ -292,35 +347,95 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
             ),
             const SizedBox(height: 12),
 
-            // Compact Mode Switcher + Target Days
+            // 3-mode Schedule Switcher (立即开刷 / 每天定时 / 单次定时)
+            Container(
+              height: 34,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(color: softBg, borderRadius: BorderRadius.circular(8)),
+              child: Row(
+                children: [
+                  _segTab('立即开刷', _scheduleType == 'manual', isDark, () => setState(() => _scheduleType = 'manual')),
+                  _segTab('每天定时', _scheduleType == 'daily', isDark, () => setState(() => _scheduleType = 'daily')),
+                  _segTab('单次定时', _scheduleType == 'once', isDark, () => setState(() => _scheduleType = 'once')),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            // Time Picker Row + Target Days
             Row(
               children: [
-                Expanded(
-                  flex: 6,
-                  child: Container(
-                    height: 34,
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(color: softBg, borderRadius: BorderRadius.circular(8)),
-                    child: Row(
-                      children: [
-                        _segTab('立即开刷', _scheduleType != 'daily', isDark, () => setState(() => _scheduleType = 'manual')),
-                        _segTab('每天定时', _scheduleType == 'daily', isDark, () => setState(() => _scheduleType = 'daily')),
-                      ],
+                if (_scheduleType == 'daily') ...[
+                  Expanded(
+                    flex: 6,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: _pickDailyTime,
+                      child: Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: borderCol),
+                          color: softBg,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.access_time_rounded, size: 15, color: primaryCol),
+                            const SizedBox(width: 6),
+                            Text('每日 ${_fmtTod(_dailyTime)}', style: tabularText.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                            const Spacer(),
+                            Text('修改', style: TextStyle(fontSize: 11.5, color: primaryCol)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
+                  const SizedBox(width: 8),
+                ] else if (_scheduleType == 'once') ...[
+                  Expanded(
+                    flex: 6,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: _pickOnceDateTime,
+                      child: Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: borderCol),
+                          color: softBg,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.event_rounded, size: 15, color: primaryCol),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                _fmtDateTime(_onceDateTime),
+                                style: tabularText.copyWith(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   flex: 4,
                   child: SizedBox(
-                    height: 34,
+                    height: 36,
                     child: TextField(
                       controller: _daysCtrl,
                       keyboardType: TextInputType.number,
                       style: tabularText.copyWith(fontSize: 12.5),
                       decoration: const InputDecoration(
                         isDense: true,
-                        hintText: '目标天数',
+                        hintText: '目标读完天数',
                         contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                       ),
                       onChanged: (val) {

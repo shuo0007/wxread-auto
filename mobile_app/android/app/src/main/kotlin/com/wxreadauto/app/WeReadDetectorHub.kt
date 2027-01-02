@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -94,6 +95,20 @@ object WeReadDetectorHub {
         }
     }
 
+    fun getCooldownMinutes(context: Context): Long {
+        val prefs = context.applicationContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(MainActivity.KEY_COOLDOWN_MIN, DEFAULT_COOLDOWN_MIN.toInt()).coerceIn(2, 60).toLong()
+    }
+
+    fun syncCooldownMinutes(context: Context, minutes: Int) {
+        if (minutes <= 0) return
+        val clamped = minutes.coerceIn(2, 60)
+        context.applicationContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(MainActivity.KEY_COOLDOWN_MIN, clamped)
+            .apply()
+    }
+
     fun isIgnoredOverlayPackage(pkg: String?): Boolean {
         if (pkg.isNullOrBlank()) return true
         if (pkg == WEREAD_PACKAGE) return false
@@ -133,6 +148,7 @@ object WeReadDetectorHub {
         if (transitionedIn) {
             updateOngoingNotification(appCtx, "检测到正在看微信读书 · 云端挂机已暂停", showResumeAction = true)
             postTransientAlert(appCtx, "检测到打开微信读书", "云端自动刷读已立即暂停，请安心看书")
+            WeReadHomeWidgetProvider.refreshAllWidgets(appCtx)
         }
     }
 
@@ -165,8 +181,8 @@ object WeReadDetectorHub {
             if (!inWeRead) return
             pendingExitTask?.cancel(false)
             pendingExitTask = timerExecutor.schedule({
-                confirmWeReadExit(appCtx)
-            }, 8000L, TimeUnit.MILLISECONDS)
+                confirmWeReadExit(appCtx, silentAlert = true)
+            }, 25_000L, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -179,18 +195,38 @@ object WeReadDetectorHub {
         }
     }
 
-    private fun confirmWeReadExit(appCtx: Context) {
+    private fun confirmWeReadExit(appCtx: Context, silentAlert: Boolean = false) {
         val now = System.currentTimeMillis()
+        val initialCd = getCooldownMinutes(appCtx)
         synchronized(stateLock) {
             if (!inWeRead) return
             inWeRead = false
             pendingExitTask = null
-            cooldownUntilMs = now + DEFAULT_COOLDOWN_MIN * 60_000L
+            cooldownUntilMs = now + initialCd * 60_000L
             startCooldownTickerLocked(appCtx)
         }
-        sendApiAsync(appCtx, "/api/guard/resume", """{"source":"android_app_exit"}""")
-        updateOngoingNotification(appCtx, "已退出微信读书 · 约 ${DEFAULT_COOLDOWN_MIN} 分钟后自动续刷", showResumeAction = true)
-        postTransientAlert(appCtx, "已退出微信读书", "静默冷却约 ${DEFAULT_COOLDOWN_MIN} 分钟后将自动继续挂机")
+        sendApiAsync(appCtx, "/api/guard/resume", """{"source":"android_app_exit"}""") { ok, body ->
+            if (ok && body.isNotBlank()) {
+                try {
+                    val serverCd = JSONObject(body).optInt("guard_cooldown_minutes", 0)
+                    if (serverCd in 2..60 && serverCd.toLong() != initialCd) {
+                        syncCooldownMinutes(appCtx, serverCd)
+                        synchronized(stateLock) {
+                            if (!inWeRead && cooldownUntilMs > 0L) {
+                                cooldownUntilMs = now + serverCd * 60_000L
+                            }
+                        }
+                        refreshCountdownNotification(appCtx)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        updateOngoingNotification(appCtx, "已退出微信读书 · 约 ${initialCd} 分钟后自动续刷", showResumeAction = true)
+        if (!silentAlert) {
+            postTransientAlert(appCtx, "已退出微信读书", "静默冷却约 ${initialCd} 分钟后将自动继续挂机")
+        }
+        WeReadHomeWidgetProvider.refreshAllWidgets(appCtx)
     }
 
     fun handleManualResume(context: Context) {
@@ -203,9 +239,15 @@ object WeReadDetectorHub {
             manualPauseUntilMs = 0L
             stopCooldownTickerLocked()
         }
+        appCtx.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(WeReadHomeWidgetProvider.KEY_WIDGET_MUTED, false)
+            .putBoolean(MainActivity.KEY_TILE_MUTED, false)
+            .apply()
         sendApiAsync(appCtx, "/api/guard/resume", """{"source":"manual"}""")
         updateOngoingNotification(appCtx, "自动阅读守护中 · 打开微信读书自动暂停", showResumeAction = false)
         postTransientAlert(appCtx, "已恢复自动刷读", "云端挂机已切回待命与自动执行状态")
+        WeReadHomeWidgetProvider.refreshAllWidgets(appCtx)
     }
 
     fun handleManualPause1h(context: Context) {
@@ -219,9 +261,15 @@ object WeReadDetectorHub {
             manualPauseUntilMs = now + 60 * 60_000L
             startCooldownTickerLocked(appCtx)
         }
+        appCtx.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(WeReadHomeWidgetProvider.KEY_WIDGET_MUTED, true)
+            .putBoolean(MainActivity.KEY_TILE_MUTED, true)
+            .apply()
         sendApiAsync(appCtx, "/api/guard/mute", """{"minutes":60,"source":"manual","book_title":""}""")
         updateOngoingNotification(appCtx, "已手动暂停挂机 · 约 60 分钟后自动恢复", showResumeAction = true)
         postTransientAlert(appCtx, "已暂停挂机 1 小时", "可随时在通知栏点击「立即恢复」")
+        WeReadHomeWidgetProvider.refreshAllWidgets(appCtx)
     }
 
     fun onServiceDestroyed(context: Context) {
@@ -364,24 +412,31 @@ object WeReadDetectorHub {
         }
     }
 
-    private fun sendApiAsync(context: Context, path: String, jsonBody: String) {
+    private fun sendApiAsync(
+        context: Context,
+        path: String,
+        jsonBody: String,
+        onResponse: ((Boolean, String) -> Unit)? = null
+    ) {
         networkExecutor.execute {
-            if (!postGuardApi(context, path, jsonBody)) {
+            var res = postGuardApi(context, path, jsonBody)
+            if (!res.first) {
                 try {
                     Thread.sleep(1200L)
                 } catch (_: InterruptedException) {
                     return@execute
                 }
-                postGuardApi(context, path, jsonBody)
+                res = postGuardApi(context, path, jsonBody)
             }
+            onResponse?.invoke(res.first, res.second)
         }
     }
 
-    private fun postGuardApi(context: Context, path: String, jsonBody: String): Boolean {
+    private fun postGuardApi(context: Context, path: String, jsonBody: String): Pair<Boolean, String> {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val baseUrl = prefs.getString(MainActivity.KEY_SERVER_URL, "")?.trim()?.trimEnd('/') ?: ""
         val token = prefs.getString(MainActivity.KEY_TOKEN, "")?.trim() ?: ""
-        if (baseUrl.isEmpty() || token.isEmpty()) return false
+        if (baseUrl.isEmpty() || token.isEmpty()) return Pair(false, "")
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
@@ -393,9 +448,19 @@ object WeReadDetectorHub {
                 setRequestProperty("Authorization", "Bearer $token")
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
-            conn.responseCode in 200..299
+            val ok = conn.responseCode in 200..299
+            val body = if (ok) {
+                try {
+                    conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } catch (_: Throwable) {
+                    ""
+                }
+            } else {
+                ""
+            }
+            Pair(ok, body)
         } catch (_: Throwable) {
-            false
+            Pair(false, "")
         } finally {
             conn?.disconnect()
         }

@@ -102,6 +102,16 @@ export const api = {
   stopTask: (id: number) => apiFetch<{ stopped: boolean }>(`/tasks/${id}/stop`, { method: 'POST' }),
   batchTasks: (enabled: boolean) =>
     apiFetch<{ updated: number }>('/tasks/batch', { method: 'POST', body: JSON.stringify({ enabled }) }),
+  batchAddSmartPlan: (body: {
+    book_ids: string[];
+    target_minutes?: number;
+    words_per_hour?: number;
+    in_smart_plan?: boolean;
+  }) =>
+    apiFetch<{ created: number; updated: number; total: number }>('/tasks/batch-add-smart', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   smartPlan: (signal?: AbortSignal) => apiFetch<SmartPlanData>('/smart-plan', { signal }),
   updateSmartPlan: (body: Record<string, unknown>) =>
     apiFetch<unknown>('/smart-plan', { method: 'PUT', body: JSON.stringify(body) }),
