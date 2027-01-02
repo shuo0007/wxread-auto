@@ -203,6 +203,47 @@ class _DashboardPageState extends State<DashboardPage> {
     final store = widget.store;
     final d = store.dashboard;
     if (d == null) {
+      if (store.dashboardError != null) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+        final dangerCol = isDark ? AppColors.darkDanger : AppColors.lightDanger;
+        return RefreshIndicator(
+          onRefresh: store.refreshAll,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Icon(Icons.cloud_off_rounded, size: 32, color: dangerCol),
+                      const SizedBox(height: 10),
+                      const Text('首页数据加载失败', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      Text(
+                        store.dashboardError!,
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: muted),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          store.refreshAll();
+                        },
+                        child: const Text('重新加载'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
       return const DashboardSkeleton();
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;

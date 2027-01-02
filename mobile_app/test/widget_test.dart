@@ -4,6 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wxread_auto/core/theme.dart';
 import 'package:wxread_auto/main.dart';
 import 'package:wxread_auto/models/models.dart';
+import 'package:wxread_auto/pages/dashboard_page.dart';
+import 'package:wxread_auto/pages/planner_page.dart';
+import 'package:wxread_auto/pages/settings_page.dart';
 import 'package:wxread_auto/state/app_store.dart';
 import 'package:wxread_auto/widgets/dual_ring_gauge.dart';
 import 'package:wxread_auto/widgets/gantt_timeline_24h.dart';
@@ -26,21 +29,23 @@ void main() {
     store.dispose();
   });
 
-  testWidgets('DualRingGauge adapts cleanly in both light and dark Linear themes', (tester) async {
+  testWidgets('DualRingGauge and interactive GanttTimeline24h render cleanly in light and dark themes', (tester) async {
     for (final theme in [AppTheme.light(), AppTheme.dark()]) {
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
           home: const Scaffold(
-            body: Column(
-              children: [
-                DualRingGauge(outerProgress: 0.72, innerProgress: 0.5),
-                GanttTimeline24h(
-                  allowedSlots: [TimeSlot(label: '夜间', start: '00:30', end: '07:30')],
-                  dndSlots: [TimeSlot(label: '晚间', start: '19:00', end: '23:59')],
-                  slices: [SmartSlice(bookTitle: '测试书', plannedMinutes: 30, startMinute: 60, endMinute: 90)],
-                ),
-              ],
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  DualRingGauge(outerProgress: 0.72, innerProgress: 0.5),
+                  GanttTimeline24h(
+                    allowedSlots: [TimeSlot(label: '夜间', start: '00:30', end: '07:30')],
+                    dndSlots: [TimeSlot(label: '晚间免打扰', start: '19:00', end: '23:59')],
+                    slices: [SmartSlice(bookTitle: '测试书', plannedMinutes: 30, startMinute: 60, endMinute: 90)],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -48,6 +53,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('72%'), findsOneWidget);
       expect(find.text('12:00'), findsOneWidget);
+      expect(find.text('允许挂机'), findsOneWidget);
+      expect(find.text('免打扰'), findsOneWidget);
+      expect(find.text('已排书籍'), findsOneWidget);
     }
   });
 
@@ -84,7 +92,165 @@ void main() {
     store.dispose();
   });
 
-  test('Hours formatters and v3.1 models parse cleanly', () {
+  test('Regression: live dashboard JSON with bool false fields parses without TypeError', () {
+    final dash = DashboardData.fromJson({
+      'account': {'name': '测试用户', 'avatar': '', 'status': 'valid'},
+      'wrpa_ok': true,
+      'today_seconds': 7200,
+      'auto_today_seconds': 6000,
+      'manual_today_seconds': 1200,
+      'daily_goal_minutes': 120,
+      'tasks_count': 3,
+      'books_count': 94,
+      'server_time_ms': 1798895000000,
+      'running_tasks': [],
+      'progress_books': [
+        {
+          'book_id': '3300225516',
+          'book_title': '西西弗神话',
+          'author': '加缪',
+          'cover_url': '',
+          'task_id': 1,
+          'status': 'idle',
+          'status_label': '空闲中',
+          'progress_pct': 99.0,
+          'total_words': 68167,
+          'remaining_words': 682,
+          'current_chapter_idx': 12,
+          'chapter_count': 13,
+          'words_per_hour': 4.0,
+          'target_minutes': 120,
+          'eta_hours': 0.02,
+          'is_finished': false,
+          'elapsed_seconds': 0,
+        },
+      ],
+      'idle_random': {
+        'enabled': false,
+        'daily_hours': 2.0,
+        'daily_budget_minutes': 120,
+        'allocated_minutes': 0,
+        'pool_books_count': 3,
+        'next_slice': null,
+      },
+      'recent_logs': [],
+      'guard': {'guard_enabled': true, 'muted': false, 'in_dnd': false, 'phone_active': false},
+      'smart_plan_today': [],
+    });
+
+    expect(dash.progressBooks.length, 1);
+    expect(dash.progressBooks.first.bookTitle, '西西弗神话');
+    expect(dash.progressBooks.first.isFinished, isFalse);
+
+    final bookBoolFalse = BookItem.fromJson({'book_id': '1', 'title': '蛊真人', 'is_finished': false, 'total_words': 7337000});
+    expect(bookBoolFalse.isFinished, isFalse);
+    final bookBoolTrue = BookItem.fromJson({'book_id': '2', 'title': '求魔', 'is_finished': true});
+    expect(bookBoolTrue.isFinished, isTrue);
+
+    final taskBoolFalse = TaskItem.fromJson({
+      'id': 9,
+      'book_id': '32088687',
+      'book_title': '蛊真人',
+      'cover_url': 'https://example.com/a.jpg',
+      'enabled': false,
+      'in_smart_plan': false,
+      'is_finished': false,
+    });
+    expect(taskBoolFalse.enabled, isFalse);
+    expect(taskBoolFalse.inSmartPlan, isFalse);
+    expect(taskBoolFalse.isFinished, isFalse);
+    expect(taskBoolFalse.coverUrl, 'https://example.com/a.jpg');
+  });
+
+  testWidgets('DashboardPage renders error retry state instead of infinite skeleton on error', (tester) async {
+    final store = AppStore();
+    store.dashboard = null;
+    store.dashboardError = '网络超时';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: DashboardPage(store: store, onSwitchTab: (_) {})),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('首页数据加载失败'), findsOneWidget);
+    expect(find.text('重新加载'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('PlannerPage renders 4-period plain-Chinese schedule and zero-chip book plan rows', (tester) async {
+    final store = AppStore();
+    store.smartPlan = const SmartPlanData(
+      enabled: true,
+      preset: 'idle_mix',
+      strategy: 'idle_random',
+      dailyBudgetMinutes: 120,
+      allocatedMinutes: 60,
+      slots: [TimeSlot(label: '夜间窗口', start: '00:30', end: '07:00')],
+      guard: GuardState(dndSlots: [TimeSlot(label: '晚间手读免打扰', start: '19:00', end: '23:30')]),
+      slices: [SmartSlice(id: 1, bookTitle: '蛊真人', plannedMinutes: 40, startMinute: 60, endMinute: 100, slotLabel: '夜间空闲')],
+    );
+    store.tasks = const [
+      TaskItem(id: 1, bookId: 'b1', bookTitle: '西西弗神话', targetMinutes: 120, wordsPerHour: 4.0, progressPct: 99.0, inSmartPlan: true),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: PlannerPage(store: store)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('今日排程'), findsOneWidget);
+    expect(find.text('单书计划 (1)'), findsOneWidget);
+    expect(find.text('凌晨'), findsOneWidget);
+    expect(find.text('晚间'), findsOneWidget);
+
+    await tester.tap(find.text('单书计划 (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('西西弗神话'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FilterChip), findsNothing);
+    store.dispose();
+  });
+
+  testWidgets('SettingsPage auto-collapses granted permissions and renders single-line theme switcher', (tester) async {
+    final store = AppStore();
+    store.dashboard = const DashboardData(account: AccountInfo(name: '书友小陈', status: 'valid'));
+    store.permStatus = const PermissionSnapshot(
+      notification: true,
+      batteryIgnored: true,
+      usageAccess: true,
+      accessibilityEnabled: true,
+      guardRunning: true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: SettingsPage(store: store)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('书友小陈'), findsOneWidget);
+    expect(find.text('后台保活与权限'), findsOneWidget);
+    expect(find.text('全部就绪'), findsOneWidget);
+    // All 4 permission detail rows collapsed by default when allGranted == true
+    expect(find.text('状态栏提醒权限'), findsNothing);
+    expect(find.text('自动'), findsOneWidget);
+    expect(find.text('浅色'), findsOneWidget);
+    expect(find.text('深色'), findsOneWidget);
+
+    // Tapping permission summary expands details
+    await tester.tap(find.text('后台保活与权限'));
+    await tester.pumpAndSettle();
+    expect(find.text('状态栏提醒权限'), findsOneWidget);
+    store.dispose();
+  });
+
+  test('Hours formatters and v3.1/v3.2 models parse cleanly', () {
     expect(fmtHoursBar(0), '0');
     expect(fmtHoursBar(795 * 60), '13.3h');
     expect(fmtHoursBar(608 * 60), '10.1h');

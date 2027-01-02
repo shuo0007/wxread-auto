@@ -58,6 +58,8 @@ export interface TaskItem {
   id: number;
   book_id: string;
   book_title: string;
+  author?: string;
+  cover_url?: string;
   target_minutes: number;
   schedule_type: 'manual' | 'daily' | 'once' | string;
   cron_expr: string;

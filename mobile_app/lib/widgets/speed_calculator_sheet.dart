@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_store.dart';
+import 'book_detail_sheet.dart';
 
 class SpeedCalculatorSheet extends StatefulWidget {
   final AppStore store;
@@ -39,6 +40,7 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
   late String _syncMode;
   late String _onFinish;
   late bool _inSmartPlan;
+  late bool _enabled;
   late TextEditingController _daysCtrl;
   late TextEditingController _hoursCtrl;
   bool _autoFetching = false;
@@ -58,6 +60,7 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
     _syncMode = t?.progressSyncMode ?? 'cloud_latest';
     _onFinish = t?.onFinishAction ?? 'mark_stop';
     _inSmartPlan = t?.inSmartPlan ?? false;
+    _enabled = t?.enabled ?? true;
     _daysCtrl = TextEditingController(text: (t?.targetFinishDays ?? 0) > 0 ? '${t!.targetFinishDays}' : '');
     _hoursCtrl = TextEditingController(text: _formatHourInput(_targetMinutes));
     if (_totalWords <= 0) {
@@ -117,6 +120,7 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
         'on_finish_action': _onFinish,
         'auto_mark_finish': true,
         'in_smart_plan': _inSmartPlan,
+        'enabled': _enabled,
       };
       if (widget.existingTask != null) {
         await widget.store.api.updateTask(widget.existingTask!.id, body);
@@ -336,6 +340,34 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
                 ),
               ],
             ),
+            if (widget.existingTask != null) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: _compactToggleChip(
+                      label: '加入自动排程',
+                      value: _inSmartPlan,
+                      primaryCol: primaryCol,
+                      softBg: softBg,
+                      muted: muted,
+                      onTap: () => setState(() => _inSmartPlan = !_inSmartPlan),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _compactToggleChip(
+                      label: '启用定时计划',
+                      value: _enabled,
+                      primaryCol: okCol,
+                      softBg: softBg,
+                      muted: muted,
+                      onTap: () => setState(() => _enabled = !_enabled),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 8),
 
             // Collapsible Advanced Options (keeps main sheet ultra-clean)
@@ -420,6 +452,69 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
                 ),
               ),
             ),
+
+            if (widget.existingTask != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    icon: Icon(Icons.history_rounded, size: 15, color: muted),
+                    label: Text('查看刷读记录', style: TextStyle(fontSize: 12, color: muted)),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        builder: (_) => BookDetailSheet(
+                          store: widget.store,
+                          bookId: widget.bookId,
+                          initialTitle: widget.bookTitle,
+                        ),
+                      );
+                    },
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 15,
+                      color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                    ),
+                    label: Text(
+                      '删除计划',
+                      style: TextStyle(fontSize: 12, color: isDark ? AppColors.darkDanger : AppColors.lightDanger),
+                    ),
+                    onPressed: _saving
+                        ? null
+                        : () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('删除阅读计划', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                content: Text('确定删除《${widget.bookTitle}》的刷读计划吗？已刷进度与历史记录不受影响。', style: const TextStyle(fontSize: 13)),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(backgroundColor: isDark ? AppColors.darkDanger : AppColors.lightDanger),
+                                    onPressed: () => Navigator.of(ctx).pop(true),
+                                    child: const Text('删除'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (ok == true) {
+                              await widget.store.api.deleteTask(widget.existingTask!.id);
+                              await widget.store.refreshAll();
+                              if (context.mounted) Navigator.of(context).pop(true);
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -452,6 +547,42 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _compactToggleChip({
+    required String label,
+    required bool value,
+    required Color primaryCol,
+    required Color softBg,
+    required Color muted,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          color: value ? primaryCol.withValues(alpha: 0.11) : softBg,
+          border: Border.all(color: value ? primaryCol.withValues(alpha: 0.45) : Colors.transparent),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(value ? Icons.check_circle_rounded : Icons.radio_button_unchecked, size: 14, color: value ? primaryCol : muted),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: value ? primaryCol : muted),
+            ),
+          ],
         ),
       ),
     );

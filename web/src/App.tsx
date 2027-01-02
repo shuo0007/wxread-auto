@@ -12,7 +12,6 @@ import {
   Moon,
   Pause,
   Play,
-  QrCode,
   Sun,
 } from '@phosphor-icons/react';
 import { api, getAuthToken, onAuthExpired, setAuthToken } from './lib/api';
@@ -188,7 +187,11 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
 
         {/* Sidebar Footer: Account + Service Status */}
         <div className="hairline-t space-y-2.5 pt-3">
-          <div className="flex items-center gap-2.5 px-1">
+          <button
+            type="button"
+            onClick={() => setTab('settings')}
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-1 py-1 text-left transition-colors hover:opacity-85"
+          >
             <div
               className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[12px] font-semibold"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
@@ -200,7 +203,9 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
               )}
             </div>
             <div className="min-w-0">
-              <div className="truncate text-[12.5px] font-medium">{dash?.account?.name || '未绑定账号'}</div>
+              <div className="truncate text-[12.5px] font-medium" style={{ color: 'var(--ink-primary)' }}>
+                {dash?.account?.name || '未绑定账号'}
+              </div>
               <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--ink-tertiary)' }}>
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${sseLive ? 'live-dot' : ''}`}
@@ -209,7 +214,7 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
                 <span>{sseLive ? '实时同步' : '自动刷新'}</span>
               </div>
             </div>
-          </div>
+          </button>
         </div>
       </aside>
 
@@ -286,15 +291,16 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
               同步书架
             </button>
 
-            {/* QR Login */}
-            <button
-              type="button"
-              onClick={() => setQrState({ open: true, reauth: Boolean(dash?.account) })}
-              className="ctrl-btn ctrl-btn-primary h-8 px-2.5 text-[12px]"
-            >
-              <QrCode size={14} />
-              <span className="hidden sm:inline">{dash?.account ? '续期' : '扫码登录'}</span>
-            </button>
+            {/* Only show clean text action when WeRead account is not bound */}
+            {dash && !dash.account && (
+              <button
+                type="button"
+                onClick={() => setQrState({ open: true, reauth: false })}
+                className="ctrl-btn ctrl-btn-primary h-8 px-2.5 text-[12px]"
+              >
+                绑定账号
+              </button>
+            )}
           </div>
         </header>
 

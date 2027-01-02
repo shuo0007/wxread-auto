@@ -5,7 +5,6 @@ import '../state/app_store.dart';
 import '../widgets/live_reading_dock.dart';
 import '../widgets/motion.dart';
 import '../widgets/permission_onboarding_sheet.dart';
-import '../widgets/qr_login_dialog.dart';
 import 'dashboard_page.dart';
 import 'planner_page.dart';
 import 'settings_page.dart';
@@ -101,6 +100,8 @@ class _HomeShellState extends State<HomeShell> {
     final g = widget.store.dashboard?.guard;
     final isMuted = g?.muted == true;
     final isYield = g?.isYielding == true;
+    final dash = widget.store.dashboard;
+    final accountAlert = dash != null && (dash.account == null || dash.account!.status != 'valid');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final warnCol = isDark ? AppColors.darkWarn : AppColors.lightWarn;
@@ -193,14 +194,7 @@ class _HomeShellState extends State<HomeShell> {
               widget.store.toggleLightDark(context);
             },
           ),
-          IconButton(
-            tooltip: '扫码登录/续期',
-            icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
-            onPressed: () => showDialog(
-              context: context,
-              builder: (_) => QrLoginDialog(store: widget.store),
-            ),
-          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: Column(
@@ -231,14 +225,37 @@ class _HomeShellState extends State<HomeShell> {
               setState(() => _index = i);
             }
           },
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart_rounded), label: '总览'),
-            NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book_rounded), label: '书架'),
-            NavigationDestination(icon: Icon(Icons.schedule_outlined), selectedIcon: Icon(Icons.schedule_rounded), label: '排程'),
-            NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: '我的'),
+          destinations: [
+            const NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart_rounded), label: '总览'),
+            const NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book_rounded), label: '书架'),
+            const NavigationDestination(icon: Icon(Icons.schedule_outlined), selectedIcon: Icon(Icons.schedule_rounded), label: '排程'),
+            NavigationDestination(
+              icon: _accountIcon(Icons.person_outline_rounded, accountAlert, warnCol),
+              selectedIcon: _accountIcon(Icons.person_rounded, accountAlert, warnCol),
+              label: '我的',
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _accountIcon(IconData icon, bool showBadge, Color badgeColor) {
+    if (!showBadge) return Icon(icon);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(icon),
+        Positioned(
+          right: -2,
+          top: -1,
+          child: Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: badgeColor),
+          ),
+        ),
+      ],
     );
   }
 }

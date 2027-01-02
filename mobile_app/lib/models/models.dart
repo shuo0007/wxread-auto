@@ -1,5 +1,44 @@
 import 'dart:math' as math;
 
+bool parseJsonBool(dynamic v, {bool fallback = false}) {
+  if (v is bool) return v;
+  if (v is num) return v != 0;
+  if (v is String) {
+    final s = v.trim().toLowerCase();
+    if (s == 'true' || s == '1' || s == 'yes') return true;
+    if (s == 'false' || s == '0' || s == 'no' || s.isEmpty) return false;
+  }
+  return fallback;
+}
+
+int parseJsonInt(dynamic v, {int fallback = 0}) {
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  if (v is String) {
+    final s = v.trim();
+    return int.tryParse(s) ?? double.tryParse(s)?.toInt() ?? fallback;
+  }
+  return fallback;
+}
+
+int? parseJsonIntNullable(dynamic v) {
+  if (v == null) return null;
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  if (v is String) {
+    final s = v.trim();
+    return int.tryParse(s) ?? double.tryParse(s)?.toInt();
+  }
+  return null;
+}
+
+double parseJsonDouble(dynamic v, {double fallback = 0.0}) {
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  if (v is String) return double.tryParse(v.trim()) ?? fallback;
+  return fallback;
+}
+
 class PermissionSnapshot {
   final bool notification;
   final bool batteryIgnored;
@@ -25,12 +64,12 @@ class PermissionSnapshot {
   factory PermissionSnapshot.fromMap(Map<dynamic, dynamic>? m) {
     if (m == null) return const PermissionSnapshot();
     return PermissionSnapshot(
-      notification: m['notification'] == true,
-      batteryIgnored: m['batteryIgnored'] == true,
-      usageAccess: m['usageAccess'] == true,
-      accessibilityEnabled: m['accessibilityEnabled'] == true,
-      guardRunning: m['guardRunning'] == true,
-      autoStartEnabled: m['autoStartEnabled'] != false,
+      notification: parseJsonBool(m['notification']),
+      batteryIgnored: parseJsonBool(m['batteryIgnored']),
+      usageAccess: parseJsonBool(m['usageAccess']),
+      accessibilityEnabled: parseJsonBool(m['accessibilityEnabled']),
+      guardRunning: parseJsonBool(m['guardRunning']),
+      autoStartEnabled: parseJsonBool(m['autoStartEnabled'], fallback: true),
     );
   }
 }
@@ -85,17 +124,17 @@ class GuardState {
   factory GuardState.fromJson(Map<String, dynamic> j) {
     final rawSlots = (j['guard_dnd_slots'] as List<dynamic>? ?? []);
     return GuardState(
-      guardEnabled: j['guard_enabled'] != false,
-      cooldownMinutes: (j['guard_cooldown_minutes'] as num?)?.toInt() ?? 10,
-      autoResume: j['guard_auto_resume'] != false,
-      countManualTowardGoal: j['count_manual_reading_toward_goal'] != false,
-      muted: j['muted'] == true,
+      guardEnabled: parseJsonBool(j['guard_enabled'], fallback: true),
+      cooldownMinutes: parseJsonInt(j['guard_cooldown_minutes'], fallback: 10),
+      autoResume: parseJsonBool(j['guard_auto_resume'], fallback: true),
+      countManualTowardGoal: parseJsonBool(j['count_manual_reading_toward_goal'], fallback: true),
+      muted: parseJsonBool(j['muted']),
       muteUntil: (j['mute_until'] ?? '').toString(),
       muteSource: (j['mute_source'] ?? '').toString(),
-      inDnd: j['in_dnd'] == true,
+      inDnd: parseJsonBool(j['in_dnd']),
       dndLabel: (j['dnd_label'] ?? '').toString(),
-      phoneActive: j['phone_active'] == true,
-      cooldownRemainingSeconds: (j['cooldown_remaining_seconds'] as num?)?.toInt() ?? 0,
+      phoneActive: parseJsonBool(j['phone_active']),
+      cooldownRemainingSeconds: parseJsonInt(j['cooldown_remaining_seconds']),
       lastPhoneBook: (j['last_phone_book'] ?? '').toString(),
       dndSlots: rawSlots.whereType<Map<String, dynamic>>().map(TimeSlot.fromJson).toList(),
     );
@@ -119,7 +158,7 @@ class TimeSlot {
         label: (j['label'] ?? '').toString(),
         start: (j['start'] ?? '00:00').toString(),
         end: (j['end'] ?? '00:00').toString(),
-        enabled: j['enabled'] != false,
+        enabled: parseJsonBool(j['enabled'], fallback: true),
       );
 
   Map<String, dynamic> toJson() => {
@@ -158,19 +197,21 @@ class BookItem {
   });
 
   factory BookItem.fromJson(Map<String, dynamic> j) {
-    final pct = (j['progress_pct'] as num?)?.toDouble() ?? (j['progress'] as num?)?.toDouble() ?? 0.0;
+    final pct = j['progress_pct'] != null
+        ? parseJsonDouble(j['progress_pct'])
+        : parseJsonDouble(j['progress']);
     return BookItem(
       bookId: (j['book_id'] ?? '').toString(),
       title: (j['title'] ?? '').toString(),
       author: (j['author'] ?? '').toString(),
       coverUrl: (j['cover_url'] ?? '').toString(),
       progressPct: pct,
-      totalWords: (j['total_words'] as num?)?.toInt() ?? 0,
-      chapterCount: (j['chapter_count'] as num?)?.toInt() ?? 0,
-      currentChapterIdx: (j['current_chapter_idx'] as num?)?.toInt() ?? 0,
-      readingTime: (j['reading_time'] as num?)?.toInt() ?? 0,
+      totalWords: parseJsonInt(j['total_words']),
+      chapterCount: parseJsonInt(j['chapter_count']),
+      currentChapterIdx: parseJsonInt(j['current_chapter_idx']),
+      readingTime: parseJsonInt(j['reading_time']),
       archives: (j['archives'] as List<dynamic>? ?? []).map((e) => e.toString()).toList(),
-      isFinished: (j['is_finished'] as num?)?.toInt() == 1 || j['is_finished'] == true,
+      isFinished: parseJsonBool(j['is_finished']),
     );
   }
 }
@@ -179,6 +220,8 @@ class TaskItem {
   final int id;
   final String bookId;
   final String bookTitle;
+  final String author;
+  final String coverUrl;
   final int targetMinutes;
   final String scheduleType;
   final String cronExpr;
@@ -190,6 +233,7 @@ class TaskItem {
   final String status;
   final String statusLabel;
   final String lastRunAt;
+  final String nextRunAt;
   final String lastError;
   final double wordsPerHour;
   final int targetFinishDays;
@@ -204,11 +248,14 @@ class TaskItem {
   final double etaHours;
   final int etaDays;
   final String etaDate;
+  final bool isFinished;
 
   const TaskItem({
     required this.id,
     required this.bookId,
     required this.bookTitle,
+    this.author = '',
+    this.coverUrl = '',
     this.targetMinutes = 30,
     this.scheduleType = 'daily',
     this.cronExpr = '0 8 * * *',
@@ -220,6 +267,7 @@ class TaskItem {
     this.status = 'idle',
     this.statusLabel = '空闲中',
     this.lastRunAt = '',
+    this.nextRunAt = '',
     this.lastError = '',
     this.wordsPerHour = 4.0,
     this.targetFinishDays = 0,
@@ -234,39 +282,44 @@ class TaskItem {
     this.etaHours = 0.0,
     this.etaDays = 0,
     this.etaDate = '',
+    this.isFinished = false,
   });
 
   bool get isActive => status == 'running' || status == 'queued' || status == 'stopping' || status == 'yielding';
 
   factory TaskItem.fromJson(Map<String, dynamic> j) => TaskItem(
-        id: (j['id'] as num?)?.toInt() ?? 0,
+        id: parseJsonInt(j['id']),
         bookId: (j['book_id'] ?? '').toString(),
         bookTitle: (j['book_title'] ?? '').toString(),
-        targetMinutes: (j['target_minutes'] as num?)?.toInt() ?? 30,
+        author: (j['author'] ?? '').toString(),
+        coverUrl: (j['cover_url'] ?? '').toString(),
+        targetMinutes: parseJsonInt(j['target_minutes'], fallback: 30),
         scheduleType: (j['schedule_type'] ?? 'daily').toString(),
         cronExpr: (j['cron_expr'] ?? '0 8 * * *').toString(),
         runAt: (j['run_at'] ?? '').toString(),
-        jitterMinutes: (j['jitter_minutes'] as num?)?.toInt() ?? 5,
-        currentChapterIdx: (j['current_chapter_idx'] as num?)?.toInt() ?? 1,
-        elapsedSeconds: (j['elapsed_seconds'] as num?)?.toInt() ?? 0,
-        enabled: j['enabled'] == true || (j['enabled'] as num?)?.toInt() == 1,
+        jitterMinutes: parseJsonInt(j['jitter_minutes'], fallback: 5),
+        currentChapterIdx: parseJsonInt(j['current_chapter_idx'], fallback: 1),
+        elapsedSeconds: parseJsonInt(j['elapsed_seconds']),
+        enabled: parseJsonBool(j['enabled']),
         status: (j['status'] ?? 'idle').toString(),
         statusLabel: (j['status_label'] ?? statusLabelZh((j['status'] ?? 'idle').toString())).toString(),
         lastRunAt: (j['last_run_at'] ?? '').toString(),
+        nextRunAt: (j['next_run_at'] ?? '').toString(),
         lastError: (j['last_error'] ?? '').toString(),
-        wordsPerHour: (j['words_per_hour'] as num?)?.toDouble() ?? 4.0,
-        targetFinishDays: (j['target_finish_days'] as num?)?.toInt() ?? 0,
+        wordsPerHour: parseJsonDouble(j['words_per_hour'], fallback: 4.0),
+        targetFinishDays: parseJsonInt(j['target_finish_days']),
         progressSyncMode: (j['progress_sync_mode'] ?? 'cloud_latest').toString(),
         onFinishAction: (j['on_finish_action'] ?? 'mark_stop').toString(),
-        inSmartPlan: j['in_smart_plan'] == true || (j['in_smart_plan'] as num?)?.toInt() == 1,
-        weight: (j['weight'] as num?)?.toInt() ?? 10,
-        priority: (j['priority'] as num?)?.toInt() ?? 100,
-        progressPct: (j['progress_pct'] as num?)?.toDouble() ?? 0.0,
-        totalWords: (j['total_words'] as num?)?.toInt() ?? 0,
-        remainingWords: (j['remaining_words'] as num?)?.toInt() ?? 0,
-        etaHours: (j['eta_hours'] as num?)?.toDouble() ?? 0.0,
-        etaDays: (j['eta_days'] as num?)?.toInt() ?? 0,
+        inSmartPlan: parseJsonBool(j['in_smart_plan']),
+        weight: parseJsonInt(j['weight'], fallback: 10),
+        priority: parseJsonInt(j['priority'], fallback: 100),
+        progressPct: parseJsonDouble(j['progress_pct']),
+        totalWords: parseJsonInt(j['total_words']),
+        remainingWords: parseJsonInt(j['remaining_words']),
+        etaHours: parseJsonDouble(j['eta_hours']),
+        etaDays: parseJsonInt(j['eta_days']),
         etaDate: (j['eta_date'] ?? '').toString(),
+        isFinished: parseJsonBool(j['is_finished']),
       );
 }
 
@@ -300,16 +353,16 @@ class SmartSlice {
   });
 
   factory SmartSlice.fromJson(Map<String, dynamic> j) => SmartSlice(
-        id: (j['id'] as num?)?.toInt() ?? 0,
-        taskId: (j['task_id'] as num?)?.toInt() ?? 0,
+        id: parseJsonInt(j['id']),
+        taskId: parseJsonInt(j['task_id']),
         bookId: (j['book_id'] ?? '').toString(),
         bookTitle: (j['book_title'] ?? '').toString(),
         slotLabel: (j['slot_label'] ?? '').toString(),
         plannedStartAt: (j['planned_start_at'] ?? '').toString(),
-        plannedMinutes: (j['planned_minutes'] as num?)?.toInt() ?? 25,
-        plannedWords: (j['planned_words'] as num?)?.toInt() ?? 0,
-        startMinute: (j['start_minute'] as num?)?.toInt(),
-        endMinute: (j['end_minute'] as num?)?.toInt(),
+        plannedMinutes: parseJsonInt(j['planned_minutes'], fallback: 25),
+        plannedWords: parseJsonInt(j['planned_words']),
+        startMinute: parseJsonIntNullable(j['start_minute']),
+        endMinute: parseJsonIntNullable(j['end_minute']),
         status: (j['status'] ?? 'pending').toString(),
         statusLabel: (j['status_label'] ?? statusLabelZh((j['status'] ?? 'pending').toString())).toString(),
       );
@@ -359,23 +412,23 @@ class RunLogItem {
   });
 
   factory RunLogItem.fromJson(Map<String, dynamic> j) => RunLogItem(
-        id: (j['id'] as num?)?.toInt() ?? 0,
+        id: parseJsonInt(j['id']),
         bookId: (j['book_id'] ?? '').toString(),
         bookTitle: (j['book_title'] ?? j['book_id'] ?? '').toString(),
         startedAt: (j['started_at'] ?? '').toString(),
         endedAt: (j['ended_at'] ?? '').toString(),
-        actualSeconds: (j['actual_seconds'] as num?)?.toInt() ?? 0,
-        rounds: (j['rounds'] as num?)?.toInt() ?? 0,
+        actualSeconds: parseJsonInt(j['actual_seconds']),
+        rounds: parseJsonInt(j['rounds']),
         status: (j['status'] ?? 'completed').toString(),
         statusLabel: (j['status_label'] ?? statusLabelZh((j['status'] ?? '').toString())).toString(),
         errorMsg: (j['error_msg'] ?? '').toString(),
-        startChapterIdx: (j['start_chapter_idx'] as num?)?.toInt() ?? 0,
-        endChapterIdx: (j['end_chapter_idx'] as num?)?.toInt() ?? 0,
+        startChapterIdx: parseJsonInt(j['start_chapter_idx']),
+        endChapterIdx: parseJsonInt(j['end_chapter_idx']),
         endChapterTitle: (j['end_chapter_title'] ?? '').toString(),
-        startProgressPct: (j['start_progress_pct'] as num?)?.toDouble() ?? 0.0,
-        endProgressPct: (j['end_progress_pct'] as num?)?.toDouble() ?? 0.0,
-        wordsAdvanced: (j['words_advanced'] as num?)?.toInt() ?? 0,
-        wordsPerHour: (j['words_per_hour'] as num?)?.toDouble() ?? 0.0,
+        startProgressPct: parseJsonDouble(j['start_progress_pct']),
+        endProgressPct: parseJsonDouble(j['end_progress_pct']),
+        wordsAdvanced: parseJsonInt(j['words_advanced']),
+        wordsPerHour: parseJsonDouble(j['words_per_hour']),
         triggerSource: (j['trigger_source'] ?? 'manual').toString(),
         triggerSourceLabel: (j['trigger_source_label'] ?? triggerSourceLabelZh((j['trigger_source'] ?? 'manual').toString())).toString(),
       );
@@ -428,22 +481,22 @@ class ProgressBookItem {
 
   factory ProgressBookItem.fromJson(Map<String, dynamic> j) => ProgressBookItem(
         bookId: (j['book_id'] ?? '').toString(),
-        bookTitle: (j['book_title'] ?? '').toString(),
+        bookTitle: (j['book_title'] ?? j['title'] ?? '').toString(),
         author: (j['author'] ?? '').toString(),
         coverUrl: (j['cover_url'] ?? '').toString(),
-        taskId: (j['task_id'] as num?)?.toInt() ?? 0,
+        taskId: parseJsonInt(j['task_id']),
         status: (j['status'] ?? 'idle').toString(),
         statusLabel: (j['status_label'] ?? statusLabelZh((j['status'] ?? 'idle').toString())).toString(),
-        progressPct: (j['progress_pct'] as num?)?.toDouble() ?? 0.0,
-        totalWords: (j['total_words'] as num?)?.toInt() ?? 0,
-        remainingWords: (j['remaining_words'] as num?)?.toInt() ?? 0,
-        currentChapterIdx: (j['current_chapter_idx'] as num?)?.toInt() ?? 0,
-        chapterCount: (j['chapter_count'] as num?)?.toInt() ?? 0,
-        wordsPerHour: (j['words_per_hour'] as num?)?.toDouble() ?? 4.0,
-        targetMinutes: (j['target_minutes'] as num?)?.toInt() ?? 60,
-        etaHours: (j['eta_hours'] as num?)?.toDouble() ?? 0.0,
-        isFinished: j['is_finished'] == true || (j['is_finished'] as num?)?.toInt() == 1,
-        elapsedSeconds: (j['elapsed_seconds'] as num?)?.toInt() ?? 0,
+        progressPct: parseJsonDouble(j['progress_pct']),
+        totalWords: parseJsonInt(j['total_words']),
+        remainingWords: parseJsonInt(j['remaining_words']),
+        currentChapterIdx: parseJsonInt(j['current_chapter_idx']),
+        chapterCount: parseJsonInt(j['chapter_count']),
+        wordsPerHour: parseJsonDouble(j['words_per_hour'], fallback: 4.0),
+        targetMinutes: parseJsonInt(j['target_minutes'], fallback: 60),
+        etaHours: parseJsonDouble(j['eta_hours']),
+        isFinished: parseJsonBool(j['is_finished']),
+        elapsedSeconds: parseJsonInt(j['elapsed_seconds']),
         lastRunAt: (j['last_run_at'] ?? '').toString(),
         lastError: (j['last_error'] ?? '').toString(),
       );
@@ -467,11 +520,11 @@ class IdleRandomState {
   });
 
   factory IdleRandomState.fromJson(Map<String, dynamic> j) => IdleRandomState(
-        enabled: j['enabled'] == true,
-        dailyHours: (j['daily_hours'] as num?)?.toDouble() ?? 2.0,
-        dailyBudgetMinutes: (j['daily_budget_minutes'] as num?)?.toInt() ?? 120,
-        allocatedMinutes: (j['allocated_minutes'] as num?)?.toInt() ?? 0,
-        poolBooksCount: (j['pool_books_count'] as num?)?.toInt() ?? 0,
+        enabled: parseJsonBool(j['enabled']),
+        dailyHours: parseJsonDouble(j['daily_hours'], fallback: 2.0),
+        dailyBudgetMinutes: parseJsonInt(j['daily_budget_minutes'], fallback: 120),
+        allocatedMinutes: parseJsonInt(j['allocated_minutes']),
+        poolBooksCount: parseJsonInt(j['pool_books_count']),
         nextSlice: j['next_slice'] is Map<String, dynamic> ? SmartSlice.fromJson(j['next_slice'] as Map<String, dynamic>) : null,
       );
 }
@@ -502,15 +555,15 @@ class BookReadingSummary {
   });
 
   factory BookReadingSummary.fromJson(Map<String, dynamic> j) => BookReadingSummary(
-        totalSessions: (j['total_sessions'] as num?)?.toInt() ?? 0,
-        validSessions: (j['valid_sessions'] as num?)?.toInt() ?? 0,
-        totalSeconds: (j['total_seconds'] as num?)?.toInt() ?? 0,
-        totalRounds: (j['total_rounds'] as num?)?.toInt() ?? 0,
-        totalWordsAdvanced: (j['total_words_advanced'] as num?)?.toInt() ?? 0,
-        cloudReadingSeconds: (j['cloud_reading_seconds'] as num?)?.toInt() ?? 0,
-        remainingHours: (j['remaining_hours'] as num?)?.toDouble() ?? 0.0,
-        remainingWords: (j['remaining_words'] as num?)?.toInt() ?? 0,
-        wordsPerHour: (j['words_per_hour'] as num?)?.toDouble() ?? 4.0,
+        totalSessions: parseJsonInt(j['total_sessions']),
+        validSessions: parseJsonInt(j['valid_sessions']),
+        totalSeconds: parseJsonInt(j['total_seconds']),
+        totalRounds: parseJsonInt(j['total_rounds']),
+        totalWordsAdvanced: parseJsonInt(j['total_words_advanced']),
+        cloudReadingSeconds: parseJsonInt(j['cloud_reading_seconds']),
+        remainingHours: parseJsonDouble(j['remaining_hours']),
+        remainingWords: parseJsonInt(j['remaining_words']),
+        wordsPerHour: parseJsonDouble(j['words_per_hour'], fallback: 4.0),
         lastRunAt: (j['last_run_at'] ?? '').toString(),
       );
 }
@@ -560,7 +613,7 @@ class DailyPoint {
   factory DailyPoint.fromJson(Map<String, dynamic> j) => DailyPoint(
         label: (j['label'] ?? '').toString(),
         date: (j['date'] ?? '').toString(),
-        seconds: (j['seconds'] as num?)?.toInt() ?? 0,
+        seconds: parseJsonInt(j['seconds']),
       );
 }
 
@@ -601,14 +654,14 @@ class DashboardData {
 
   factory DashboardData.fromJson(Map<String, dynamic> j) => DashboardData(
         account: j['account'] is Map<String, dynamic> ? AccountInfo.fromJson(j['account'] as Map<String, dynamic>) : null,
-        wrpaOk: j['wrpa_ok'] == true,
-        todaySeconds: (j['today_seconds'] as num?)?.toInt() ?? 0,
-        autoTodaySeconds: (j['auto_today_seconds'] as num?)?.toInt() ?? 0,
-        manualTodaySeconds: (j['manual_today_seconds'] as num?)?.toInt() ?? 0,
-        dailyGoalMinutes: (j['daily_goal_minutes'] as num?)?.toInt() ?? 60,
-        tasksCount: (j['tasks_count'] as num?)?.toInt() ?? 0,
-        booksCount: (j['books_count'] as num?)?.toInt() ?? 0,
-        serverTimeMs: (j['server_time_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        wrpaOk: parseJsonBool(j['wrpa_ok']),
+        todaySeconds: parseJsonInt(j['today_seconds']),
+        autoTodaySeconds: parseJsonInt(j['auto_today_seconds']),
+        manualTodaySeconds: parseJsonInt(j['manual_today_seconds']),
+        dailyGoalMinutes: parseJsonInt(j['daily_goal_minutes'], fallback: 60),
+        tasksCount: parseJsonInt(j['tasks_count']),
+        booksCount: parseJsonInt(j['books_count']),
+        serverTimeMs: parseJsonInt(j['server_time_ms'], fallback: DateTime.now().millisecondsSinceEpoch),
         runningTasks: (j['running_tasks'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(TaskItem.fromJson).toList(),
         progressBooks: (j['progress_books'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(ProgressBookItem.fromJson).toList(),
         idleRandom: j['idle_random'] is Map<String, dynamic> ? IdleRandomState.fromJson(j['idle_random'] as Map<String, dynamic>) : const IdleRandomState(),
@@ -653,17 +706,17 @@ class SmartPlanData {
     final prevRaw = (prev['slices'] as List<dynamic>? ?? []);
     final chosen = todayRaw.isNotEmpty ? todayRaw : prevRaw;
     return SmartPlanData(
-      enabled: j['smart_plan_enabled'] == true,
+      enabled: parseJsonBool(j['smart_plan_enabled']),
       preset: (j['smart_preset'] ?? 'idle_mix').toString(),
       strategy: (j['smart_strategy'] ?? 'deadline').toString(),
-      dailyBudgetMinutes: (j['smart_daily_budget_minutes'] as num?)?.toInt() ?? 120,
-      dailyHardCapMinutes: (j['smart_daily_hard_cap_minutes'] as num?)?.toInt() ?? 360,
-      countManualTowardGoal: j['count_manual_reading_toward_goal'] != false,
+      dailyBudgetMinutes: parseJsonInt(j['smart_daily_budget_minutes'], fallback: 120),
+      dailyHardCapMinutes: parseJsonInt(j['smart_daily_hard_cap_minutes'], fallback: 360),
+      countManualTowardGoal: parseJsonBool(j['count_manual_reading_toward_goal'], fallback: true),
       slots: (j['smart_slots'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(TimeSlot.fromJson).toList(),
       slices: chosen.whereType<Map<String, dynamic>>().map(SmartSlice.fromJson).toList(),
       guard: j['guard'] is Map<String, dynamic> ? GuardState.fromJson(j['guard'] as Map<String, dynamic>) : const GuardState(),
-      allocatedMinutes: (prev['allocated_minutes'] as num?)?.toInt() ?? 0,
-      alreadyTodayMinutes: (prev['already_today_minutes'] as num?)?.toInt() ?? 0,
+      allocatedMinutes: parseJsonInt(prev['allocated_minutes']),
+      alreadyTodayMinutes: parseJsonInt(prev['already_today_minutes']),
       capacityWarning: (prev['capacity_warning'] ?? '').toString(),
     );
   }

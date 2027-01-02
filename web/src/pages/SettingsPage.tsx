@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CaretDown, DownloadSimple, MagicWand, PaperPlaneTilt, QrCode, SignOut } from '@phosphor-icons/react';
+import { CaretDown, DownloadSimple, MagicWand, PaperPlaneTilt, SignOut } from '@phosphor-icons/react';
 import type { DashboardData } from '../types/api';
 import { api, downloadProtectedFile } from '../lib/api';
 import { fmtSec } from '../lib/format';
@@ -127,17 +127,16 @@ export default function SettingsPage({
   const acct = dashboard?.account;
 
   return (
-    <div className="mx-auto grid max-w-[960px] grid-cols-1 gap-5 lg:grid-cols-2">
-      {/* Left Column */}
-      <div className="space-y-5">
-        {/* Account */}
+    <div className="mx-auto grid max-w-[920px] grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Left Column: Account & Core Reading Preferences */}
+      <div className="space-y-4">
+        {/* Clean Account Header Card (Zero clunky QR glyph) */}
         <section className="surface p-4">
-          <h2 className="mt-0 mb-3 text-[13.5px] font-semibold">微信读书账号</h2>
           {acct ? (
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <div
-                  className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[15px] font-semibold"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl text-[15px] font-semibold"
                   style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                 >
                   {acct.avatar ? (
@@ -147,14 +146,15 @@ export default function SettingsPage({
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-[14px] font-semibold">{acct.name}</div>
-                  <div className="text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-                    后台每 6 小时自动保持登录态
+                  <div className="truncate text-[14.5px] font-semibold">{acct.name}</div>
+                  <div className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--ok)' }} />
+                    <span>登录态有效 · 每 6 小时自动续期</span>
                   </div>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <button type="button" onClick={() => onOpenQr(true)} className="ctrl-btn ctrl-btn-secondary h-8 px-2.5 text-[12px]">
+                <button type="button" onClick={() => onOpenQr(true)} className="ctrl-btn ctrl-btn-secondary h-8 px-3 text-[12px]">
                   续期
                 </button>
                 <button type="button" onClick={handleUnbind} className="ctrl-btn ctrl-btn-danger h-8 px-2.5 text-[12px]">
@@ -164,43 +164,22 @@ export default function SettingsPage({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[13px]" style={{ color: 'var(--ink-secondary)' }}>
-                尚未绑定微信读书账号
-              </span>
-              <button type="button" onClick={() => onOpenQr(false)} className="ctrl-btn ctrl-btn-primary h-8 px-3 text-[12px]">
-                <QrCode size={14} />
+              <div>
+                <div className="text-[14px] font-semibold">尚未绑定微信读书</div>
+                <div className="mt-0.5 text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
+                  扫码登录后自动同步书架与云端时长
+                </div>
+              </div>
+              <button type="button" onClick={() => onOpenQr(false)} className="ctrl-btn ctrl-btn-primary h-8 px-3.5 text-[12px]">
                 扫码登录
               </button>
             </div>
           )}
         </section>
 
-        {/* Core Preferences */}
+        {/* Core Goal & API Calibration */}
         <section className="surface space-y-3.5 p-4">
-          <h2 className="m-0 text-[13.5px] font-semibold">阅读目标与通知</h2>
-
-          <div>
-            <label className="mb-1 block text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-              官方 Skill API Key（自动校准阅读时长）
-            </label>
-            <div className="flex gap-2">
-              <input
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="wrk-..."
-                className="ctrl-input font-mono-num"
-              />
-              <button
-                type="button"
-                disabled={fetchingKey}
-                onClick={handleAutoKey}
-                className="ctrl-btn ctrl-btn-secondary h-[36px] px-3 text-[12px]"
-              >
-                <MagicWand size={14} />
-                {fetchingKey ? '获取中' : '自动获取'}
-              </button>
-            </div>
-          </div>
+          <h2 className="m-0 text-[13.5px] font-semibold">阅读目标与时长校准</h2>
 
           <div>
             <label className="mb-1 block text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
@@ -219,9 +198,43 @@ export default function SettingsPage({
 
           <div>
             <label className="mb-1 block text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-              消息推送通道
+              官方 Skill API Key（自动校准官方阅读时长）
             </label>
-            <select value={channel} onChange={(e) => setChannel(e.target.value)} className="ctrl-input mb-2">
+            <div className="flex gap-2">
+              <input
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="wrk-..."
+                className="ctrl-input font-mono-num"
+              />
+              <button
+                type="button"
+                disabled={fetchingKey}
+                onClick={handleAutoKey}
+                className="ctrl-btn ctrl-btn-secondary h-[36px] shrink-0 px-3 text-[12px]"
+              >
+                <MagicWand size={14} />
+                {fetchingKey ? '获取中' : '自动获取'}
+              </button>
+            </div>
+          </div>
+
+          <button type="button" disabled={saving} onClick={handleSave} className="ctrl-btn ctrl-btn-primary h-9 w-full">
+            {saving ? '保存中...' : '保存设置'}
+          </button>
+        </section>
+
+        {/* Collapsible Push Notification Channel */}
+        <details className="surface group overflow-hidden">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-[13.5px] font-semibold select-none">
+            <span>消息推送通道</span>
+            <span className="flex items-center gap-2 text-[12px] font-normal" style={{ color: 'var(--ink-tertiary)' }}>
+              <span>{channel ? channel : '未开启'}</span>
+              <CaretDown size={14} className="transition-transform group-open:rotate-180" />
+            </span>
+          </summary>
+          <div className="hairline-t space-y-2.5 px-4 py-3.5">
+            <select value={channel} onChange={(e) => setChannel(e.target.value)} className="ctrl-input">
               <option value="">关闭通知</option>
               <option value="bark">Bark</option>
               <option value="pushplus">PushPlus</option>
@@ -235,55 +248,69 @@ export default function SettingsPage({
               placeholder="推送 Token 或 Webhook 地址"
               className="ctrl-input"
             />
+            <div className="flex gap-2">
+              <button type="button" disabled={saving} onClick={handleSave} className="ctrl-btn ctrl-btn-primary h-8 flex-1 text-[12px]">
+                保存推送
+              </button>
+              <button type="button" disabled={testingPush} onClick={handleTestPush} className="ctrl-btn ctrl-btn-secondary h-8 px-3 text-[12px]">
+                <PaperPlaneTilt size={13} />
+                测试
+              </button>
+            </div>
           </div>
-
-          <div className="flex gap-2 pt-1">
-            <button type="button" disabled={saving} onClick={handleSave} className="ctrl-btn ctrl-btn-primary h-9 flex-1">
-              {saving ? '保存中...' : '保存设置'}
-            </button>
-            <button type="button" disabled={testingPush} onClick={handleTestPush} className="ctrl-btn ctrl-btn-secondary h-9 px-3.5">
-              <PaperPlaneTilt size={14} />
-              测试推送
-            </button>
-          </div>
-        </section>
+        </details>
       </div>
 
-      {/* Right Column */}
-      <div className="space-y-5">
-        {/* Theme */}
-        <section className="surface p-4">
-          <h2 className="mt-0 mb-3 text-[13.5px] font-semibold">外观主题</h2>
-          <div className="grid grid-cols-2 gap-1.5 rounded-lg p-1" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-            {(
-              [
-                ['light', '浅色模式'],
-                ['dark', '深色模式'],
-              ] as const
-            ).map(([val, lbl]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => onSetTheme(val)}
-                className="cursor-pointer rounded-md border-0 py-2 text-[13px] font-medium transition-colors"
-                style={{
-                  backgroundColor: theme === val ? 'var(--bg-surface)' : 'transparent',
-                  color: theme === val ? 'var(--ink-primary)' : 'var(--ink-secondary)',
-                }}
-              >
-                {lbl}
-              </button>
-            ))}
+      {/* Right Column: Appearance, Security & Diagnostics */}
+      <div className="space-y-4">
+        {/* Compact Grouped Appearance + Session */}
+        <section className="surface divide-y overflow-hidden" style={{ borderColor: 'var(--border-hairline)' }}>
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <span className="text-[13.5px] font-semibold">外观主题</span>
+            <div className="inline-grid grid-cols-2 gap-1 rounded-lg p-0.5" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              {(
+                [
+                  ['light', '浅色'],
+                  ['dark', '深色'],
+                ] as const
+              ).map(([val, lbl]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => onSetTheme(val)}
+                  className="cursor-pointer rounded-md border-0 px-3.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors"
+                  style={{
+                    backgroundColor: theme === val ? 'var(--bg-surface)' : 'transparent',
+                    color: theme === val ? 'var(--ink-primary)' : 'var(--ink-secondary)',
+                  }}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 px-4 py-3" style={{ borderColor: 'var(--border-hairline)' }}>
+            <div>
+              <div className="text-[13.5px] font-semibold">当前控制台会话</div>
+              <div className="text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
+                退出后需重新输入管理密码登录
+              </div>
+            </div>
+            <button type="button" onClick={onLogoutPanel} className="ctrl-btn ctrl-btn-danger h-8 shrink-0 px-3 text-[12px]">
+              <SignOut size={13} />
+              退出登录
+            </button>
           </div>
         </section>
 
-        {/* Panel Security */}
-        <section className="surface space-y-3 p-4">
-          <h2 className="m-0 text-[13.5px] font-semibold">控制台安全</h2>
-          <div>
-            <label className="mb-1 block text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-              修改管理密码（留空则保持不变）
-            </label>
+        {/* Collapsible Password Update */}
+        <details className="surface group overflow-hidden">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-[13.5px] font-semibold select-none">
+            <span>修改管理密码</span>
+            <CaretDown size={14} className="transition-transform group-open:rotate-180" style={{ color: 'var(--ink-tertiary)' }} />
+          </summary>
+          <div className="hairline-t flex gap-2 px-4 py-3.5">
             <input
               type="password"
               value={newPwd}
@@ -291,23 +318,20 @@ export default function SettingsPage({
               placeholder="输入新管理密码"
               className="ctrl-input"
             />
-          </div>
-          <div className="flex gap-2">
-            <button type="button" disabled={saving || !newPwd} onClick={handleSave} className="ctrl-btn ctrl-btn-secondary h-9 flex-1">
-              更新密码
-            </button>
-            <button type="button" onClick={onLogoutPanel} className="ctrl-btn ctrl-btn-danger h-9 px-3.5">
-              <SignOut size={14} />
-              退出登录
+            <button type="button" disabled={saving || !newPwd} onClick={handleSave} className="ctrl-btn ctrl-btn-secondary h-[36px] shrink-0 px-3.5 text-[12px]">
+              更新
             </button>
           </div>
-        </section>
+        </details>
 
-        {/* Collapsed Advanced Diagnostics */}
+        {/* Collapsed Advanced Diagnostics & Backup */}
         <details className="surface group overflow-hidden">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3.5 text-[13.5px] font-semibold select-none">
-            <span>运行诊断（高级）</span>
-            <CaretDown size={15} className="transition-transform group-open:rotate-180" style={{ color: 'var(--ink-tertiary)' }} />
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-[13.5px] font-semibold select-none">
+            <span>运行诊断与备份</span>
+            <span className="flex items-center gap-2 text-[12px] font-normal" style={{ color: 'var(--ink-tertiary)' }}>
+              <span className="font-mono-num">签名 P95 {Number(tel?.wrpa?.p95_ms || 0).toFixed(0)}ms</span>
+              <CaretDown size={14} className="transition-transform group-open:rotate-180" />
+            </span>
           </summary>
           <div className="hairline-t space-y-3 px-4 py-3.5">
             <div className="flex items-center justify-between">
@@ -332,7 +356,7 @@ export default function SettingsPage({
                   <div className="text-[11px]" style={{ color: 'var(--ink-tertiary)' }}>
                     {k}
                   </div>
-                  <div className="font-mono-num mt-0.5 text-[13.5px] font-semibold">{v}</div>
+                  <div className="font-mono-num mt-0.5 text-[13px] font-semibold">{v}</div>
                 </div>
               ))}
             </div>

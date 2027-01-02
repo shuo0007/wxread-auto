@@ -38,6 +38,7 @@ class AppStore extends ChangeNotifier {
   ];
 
   DashboardData? dashboard;
+  String? dashboardError;
   List<DailyPoint> weeklyDaily = const [];
   List<BookItem> books = const [];
   List<TaskItem> tasks = const [];
@@ -146,6 +147,34 @@ class AppStore extends ChangeNotifier {
               'phone_active': d.guard.phoneActive,
               'last_phone_book': d.guard.lastPhoneBook,
             },
+            'idle_random': {
+              'enabled': d.idleRandom.enabled,
+              'daily_hours': d.idleRandom.dailyHours,
+              'daily_budget_minutes': d.idleRandom.dailyBudgetMinutes,
+              'allocated_minutes': d.idleRandom.allocatedMinutes,
+              'pool_books_count': d.idleRandom.poolBooksCount,
+            },
+            'progress_books': d.progressBooks
+                .take(8)
+                .map((p) => {
+                      'book_id': p.bookId,
+                      'book_title': p.bookTitle,
+                      'author': p.author,
+                      'cover_url': p.coverUrl,
+                      'task_id': p.taskId,
+                      'status': p.status,
+                      'status_label': p.statusLabel,
+                      'progress_pct': p.progressPct,
+                      'total_words': p.totalWords,
+                      'remaining_words': p.remainingWords,
+                      'current_chapter_idx': p.currentChapterIdx,
+                      'chapter_count': p.chapterCount,
+                      'words_per_hour': p.wordsPerHour,
+                      'target_minutes': p.targetMinutes,
+                      'eta_hours': p.etaHours,
+                      'is_finished': p.isFinished,
+                    })
+                .toList(),
           }),
         );
       }
@@ -177,16 +206,20 @@ class AppStore extends ChangeNotifier {
                       'id': t.id,
                       'book_id': t.bookId,
                       'book_title': t.bookTitle,
+                      'author': t.author,
+                      'cover_url': t.coverUrl,
                       'target_minutes': t.targetMinutes,
                       'schedule_type': t.scheduleType,
                       'cron_expr': t.cronExpr,
                       'enabled': t.enabled,
                       'status': t.status,
                       'status_label': t.statusLabel,
+                      'next_run_at': t.nextRunAt,
                       'words_per_hour': t.wordsPerHour,
                       'in_smart_plan': t.inSmartPlan,
                       'progress_pct': t.progressPct,
                       'total_words': t.totalWords,
+                      'is_finished': t.isFinished,
                     })
                 .toList(),
           ),
@@ -260,6 +293,7 @@ class AppStore extends ChangeNotifier {
     _tickTimer = null;
     api.token = '';
     dashboard = null;
+    dashboardError = null;
     books = const [];
     tasks = const [];
     final prefs = await SharedPreferences.getInstance();
@@ -348,10 +382,10 @@ class AppStore extends ChangeNotifier {
 
   Future<void> refreshAll() async {
     await Future.wait([
-      refreshDashboard(),
-      refreshBooks(),
-      refreshTasksAndSmartPlan(),
-      refreshTelemetryAndSettings(),
+      refreshDashboard().catchError((_) {}),
+      refreshBooks().catchError((_) {}),
+      refreshTasksAndSmartPlan().catchError((_) {}),
+      refreshTelemetryAndSettings().catchError((_) {}),
     ]);
     unawaited(_persistSnapshot());
   }
@@ -363,12 +397,22 @@ class AppStore extends ChangeNotifier {
         api.fetchWeeklyDaily().catchError((_) => <DailyPoint>[]),
       ]);
       dashboard = results[0] as DashboardData;
+      dashboardError = null;
       weeklyDaily = results[1] as List<DailyPoint>;
       _dashFetchedAt = DateTime.now();
       notifyListeners();
       unawaited(_persistSnapshot());
     } on ApiException catch (e) {
-      if (e.statusCode == 401) await logout();
+      if (e.statusCode == 401) {
+        await logout();
+        return;
+      }
+      dashboardError = e.message;
+      notifyListeners();
+      rethrow;
+    } catch (e) {
+      dashboardError = e.toString();
+      notifyListeners();
       rethrow;
     }
   }

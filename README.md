@@ -2,26 +2,39 @@
 
 <img src="docs/brand-icon.png" alt="wxread-auto brand icon" width="96" height="96" />
 
-# wxread-auto v3.1
+# wxread-auto v3.2
 
-**微信读书刷时长助你成为霸榜“大佬”：微信读书自动阅读、主页空闲随机模式、700 万字自动测字控速、高灵敏手机阅读检测与单书详细刷读记录全栈平台（React 19 精密极简 Web 工作台 + Flutter Android 原生 App）**
+**微信读书刷时长助你成为霸榜“大佬”：微信读书自动阅读、主页空闲随机模式、700 万字自动测字控速、大白话交互时间表、高灵敏手机阅读检测与单书详细刷读记录全栈平台（React 19 精密极简 Web 工作台 + Flutter Android 原生 App）**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](backend/requirements.txt)
 [![React 19 + Vite 6](https://img.shields.io/badge/Web-React%2019%20%2B%20Tailwind%20v4-2563EB.svg)](web/)
 [![Node 20 VM](https://img.shields.io/badge/WRPA-Node%2020%20VM-339933.svg)](wrpa_sidecar/server.js)
-[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v3.1%20APK-02569B.svg)](mobile_app/)
+[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v3.2%20APK-02569B.svg)](mobile_app/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Multi--Stage%20Ready-2496ED.svg)](docker-compose.yml)
 
-**主页空闲随机随刷 · 全站统一小时制 · 自动字数展示 · 刷书进度长按标已读完 · 书架点看详细刷读记录 · 0.8s + 可选无障碍高灵敏安卓守护**
+**主页空闲随机随刷 · 全站统一小时制 · 交互式大白话时间表 · 零芯片封面排程卡 · 权限就绪自动折叠 · 0.8s + 可选无障碍高灵敏安卓守护**
 
-[v3.1 全面优化亮点](#v31-全端体验升级与核心修复) | [核心引擎能力](#核心引擎能力) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
+[v3.2 界面精修与根治修复](#v32-体验精修与大白话时间表升级) | [v3.1 核心亮点](#v31-全端体验升级与核心修复) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
 
 </div>
 
 ---
 
 **wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与 Android 手机打造的**微信读书自动阅读与精细化排程平台**。后端内置 **Node 20 V8 VM 协议签名沙箱**、**SQLite WAL 持久连接池**、**HTTP/2 共享长连接客户端**与 **SSE 实时同步引擎**；前端于 **v3.0** 全面升级为 **React 19 + Vite 6 + Tailwind CSS v4 + TanStack Query/Virtual** 精密极简工作台，并与 **Flutter Android 原生 App** 保持统一设计语言与毫秒级数据同步，部署后同时提供 **桌面端工作台（`:26881`）**、**移动端纯触控 Web（`:26880`）** 以及 **Android 原生客户端**。
+
+---
+
+## v3.2 体验精修与大白话时间表升级
+
+1. **首页稳定性根治（Android App）**
+   - 彻底修复 `models.dart` 中布尔值字段在 JSON 反序列化时强转数值引发的 `TypeError`（根治首页停留在骨架屏的问题），补全 `progress_books` / `idle_random` / 任务封面的冷启动缓存快照，并新增加载异常重试状态卡。
+2. **「24 小时阅读与免打扰时间轴」升级为交互式大白话时间表**
+   - 顶部实时播报当前北京时刻状态（如「现在 21:06 · 处于晚间免打扰，自动挂机休眠」），点击色块即时展示起止时间、书名或免打扰说明，补齐中文图例；下方按 **凌晨 / 上午 / 下午 / 晚间** 四时段清晰列出挂机与免打扰行程。
+3. **「排程」页大厂极简重构（App + Web 同步）**
+   - 「单书计划」告别满屏大芯片与多按钮堆叠，升级为「左真实书封 + 4px 进度条 + 单行紧凑参数 + 右侧单一主按钮与配置图标」高密度卡片；改速、定时、入排程、看记录与删除统一收进配置抽屉。
+4. **「我的」页分组瘦身与顶栏净化**
+   - 移除顶栏不雅观的二维码扫描图标；「我的」页顶部新增精简微信读书账号卡，后台权限在「全部就绪」时自动折叠为单行绿标条目（点击展开明细），外观主题采用单行紧凑三选胶囊「自动 / 浅色 / 深色」彻底告别换行。
 
 ---
 
