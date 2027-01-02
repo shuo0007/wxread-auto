@@ -37,6 +37,7 @@ def test_panel_api_e2e_flow(tmp_path, monkeypatch):
         assert d_client.delete("/api/logs", headers=hdr).status_code == 200
 
         for asset in (
+            "/static/shared/tokens.css",
             "/static/shared/status_i18n.js",
             "/static/shared/api_client.js",
             "/static/mobile/styles.css",

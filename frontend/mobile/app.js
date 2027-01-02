@@ -1,4 +1,5 @@
 function showLogin() {
+  disconnectEventStream();
   document.getElementById('login-view').classList.remove('hidden');
   document.getElementById('main-view').classList.add('hidden');
   document.getElementById('tabbar').classList.add('hidden');
@@ -8,12 +9,34 @@ function showMain() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('main-view').classList.remove('hidden');
   document.getElementById('tabbar').classList.remove('hidden');
+  applyTheme(getTheme());
+  startMobileSse();
   api('/health').then(updateMobileChrome).catch(() => {});
   switchTab(state.tab);
   api('/weauth/prewarm', { method: 'POST' }).catch(() => {});
 }
 
+function startMobileSse() {
+  connectEventStream({
+    onTaskHeartbeat: () => { if (state.tab === 'dashboard') loadDashboard().catch(() => {}); },
+    onTaskStatus: () => {
+      if (state.tab === 'dashboard') loadDashboard().catch(() => {});
+      else if (state.tab === 'tasks') loadTasks().catch(() => {});
+    },
+    onGuardState: (g) => {
+      state.guard = g;
+      if (state.dashboard) state.dashboard.guard = g;
+      updateMobileMuteButton(g);
+      if (state.tab === 'dashboard') renderDashboard();
+    },
+    onSliceUpdate: () => {
+      if (state.tab === 'tasks') loadTasks().catch(() => {});
+    },
+  });
+}
+
 function logoutPanel() {
+  disconnectEventStream();
   state.token = '';
   localStorage.removeItem('wr_panel_token');
   showLogin();
@@ -25,7 +48,7 @@ async function switchTab(tab) {
   document.querySelectorAll('.tab-item').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   document.querySelectorAll('.tab-pane').forEach((el) => el.classList.add('hidden'));
   document.getElementById(`tab-${tab}`).classList.remove('hidden');
-  const titles = { dashboard: '阅读看板', shelf: '我的书架', tasks: '定时计划', settings: '系统设置' };
+  const titles = { dashboard: '阅读看板', shelf: '我的书架', tasks: '智能与计划', settings: '系统设置' };
   document.getElementById('hdr-title').textContent = titles[tab] || '控制台';
   try {
     if (tab === 'dashboard') await loadDashboard();
@@ -54,6 +77,13 @@ document.getElementById('btn-open-qr').addEventListener('click', () => openQrMod
 document.getElementById('modal-root').addEventListener('click', closeModal);
 document.querySelectorAll('.tab-item').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
-setInterval(() => { if (state.token && state.tab === 'dashboard' && !document.getElementById('main-view').classList.contains('hidden')) loadDashboard().catch(() => {}); }, 5000);
-setInterval(() => { if (state.token && state.tab === 'dashboard' && state.dashboard?.running_tasks?.length) renderDashboard(); }, 1000);
+setInterval(() => {
+  if (!state.token || state.tab !== 'dashboard' || document.getElementById('main-view').classList.contains('hidden')) return;
+  if (state.sseConnected && Date.now() - state.dashFetchedAt < 28000) return;
+  loadDashboard().catch(() => {});
+}, 8000);
+setInterval(() => {
+  if (state.token && state.tab === 'dashboard' && state.dashboard?.running_tasks?.length) patchMobileLiveTicks();
+}, 1000);
+applyTheme(getTheme());
 if (state.token) showMain(); else showLogin();

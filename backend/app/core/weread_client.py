@@ -9,10 +9,17 @@ from typing import Any, Callable, Awaitable
 
 import httpx
 
+try:
+    import h2 as _h2_mod  # noqa: F401
+    _HAS_H2 = True
+except Exception:
+    _HAS_H2 = False
+
 _ORIG_HTTPX_INIT = httpx.AsyncClient.__init__
 
 from .crypto import cal_hash, decrypt_chapter_chunks, encode_id, encode_sorted_query, sign_read_payload
 from .env_factory import BrowserEnvFactory, BrowserEnvProfile
+from .telemetry import telemetry
 from .wrpa_client import WrpaClient
 
 
@@ -60,7 +67,8 @@ class WeReadClient:
                 "limits": limits,
             }
             if not has_proxy and httpx.AsyncClient.__init__ is _ORIG_HTTPX_INIT:
-                kwargs["transport"] = httpx.AsyncHTTPTransport(local_address="0.0.0.0", limits=limits)
+                kwargs["transport"] = httpx.AsyncHTTPTransport(local_address="0.0.0.0", limits=limits, http2=_HAS_H2)
+                kwargs["http2"] = _HAS_H2
             self._client = httpx.AsyncClient(**kwargs)
         return self._client
 
@@ -122,7 +130,9 @@ class WeReadClient:
         req_kw: dict[str, Any] = {"json": json_body, "params": params, "headers": headers}
         if request_timeout is not None:
             req_kw["timeout"] = request_timeout
+        t0 = time.perf_counter()
         resp = await client.request(method.upper(), url, **req_kw)
+        telemetry.record_weread_rtt(path, (time.perf_counter() - t0) * 1000.0)
         changed = self._merge_set_cookies(resp)
         client.cookies.clear()
         if changed and self.on_cookies_updated:
@@ -275,6 +285,47 @@ class WeReadClient:
             b["archives"] = arch_by_book.get(bid, [])
             b["progressInfo"] = progress_map.get(bid, {})
         return {"books": books, "archives": archives, "progressMap": progress_map}
+
+    async def fetch_shelf_progress_light(self) -> dict[str, Any]:
+        """Lightweight single-GET shelf sync for cross-book phone activity detection (~100ms)."""
+        data = await self.request_json("GET", "/web/shelf/sync", params={})
+        books = list(data.get("books") or data.get("rawBooks") or [])
+        titles = {str(b.get("bookId")): str(b.get("title") or "") for b in books if b.get("bookId")}
+        return {
+            "bookProgress": list(data.get("bookProgress") or []),
+            "bookTitles": titles,
+        }
+
+    async def get_book_info(self, book_id: str) -> dict[str, Any]:
+        """Fetch official book metadata including totalWords and chapterSize."""
+        reader_url = f"{BASE_URL}/web/reader/{encode_id(book_id)}"
+        try:
+            data = await self.request_json(
+                "GET",
+                "/web/book/info",
+                params={"bookId": str(book_id)},
+                page_url=reader_url,
+                referer=reader_url,
+            )
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    async def mark_book_finish(self, book_id: str, cancel: bool = False) -> dict[str, Any]:
+        """Call official WeRead /web/book/markStatus to mark (or unmark) a book as finished."""
+        reader_url = f"{BASE_URL}/web/reader/{encode_id(book_id)}"
+        return await self.request_json(
+            "POST",
+            "/web/book/markStatus",
+            json_body={
+                "status": 4,
+                "bookId": str(book_id),
+                "isCancel": 1 if cancel else 0,
+                "finishInfo": 0 if cancel else 1,
+            },
+            page_url=reader_url,
+            referer=reader_url,
+        )
 
     async def get_chapter_infos(self, book_id: str) -> list[dict[str, Any]]:
         reader_url = f"{BASE_URL}/web/reader/{encode_id(book_id)}"

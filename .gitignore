@@ -11,3 +11,17 @@ node_modules/
 *.db-shm
 .jwt_secret
 .DS_Store
+
+# Flutter & Android build artifacts
+mobile_app/build/
+mobile_app/.dart_tool/
+mobile_app/.flutter-plugins
+mobile_app/.flutter-plugins-dependencies
+mobile_app/.packages
+mobile_app/android/.gradle/
+mobile_app/android/local.properties
+mobile_app/android/app/release/
+*.apk
+*.aab
+*.jks
+*.keystore

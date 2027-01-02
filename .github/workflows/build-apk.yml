@@ -1,0 +1,50 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install dependencies & verify
+        working-directory: mobile_app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Build Release APKs
+        working-directory: mobile_app
+        run: |
+          flutter build apk --release --split-per-abi
+          flutter build apk --release
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wxread-auto-android-apks
+          path: |
+            mobile_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            mobile_app/build/app/outputs/flutter-apk/app-release.apk
+      - name: Publish Release with APKs on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "wxread-auto ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: |
+            mobile_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            mobile_app/build/app/outputs/flutter-apk/app-release.apk

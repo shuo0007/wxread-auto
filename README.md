@@ -1,131 +1,107 @@
 <div align="center">
 
-# wxread-auto
+# wxread-auto v2.0
 
-**微信读书刷时长助你成为霸榜“大佬” —— 微信读书自动阅读与刷阅读时长 Docker 全栈控制台（手机端 + 电脑端双入口）**
+**微信读书刷时长助你成为霸榜“大佬” —— 微信读书自动阅读、700 万字控速推进、手机在读零冲突守卫与多书智能配时全栈平台（桌面 Web + 移动 Web + Flutter Android 原生 App）**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](backend/requirements.txt)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](backend/requirements.txt)
 [![Node 20 VM](https://img.shields.io/badge/WRPA-Node%2020%20VM-339933.svg)](wrpa_sidecar/server.js)
+[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20Native%20APK-02569B.svg)](mobile_app/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED.svg)](docker-compose.yml)
 
-**一次部署 · 双端同源 · 微信扫码即用 · Cookie 后台保活 · 云端进度自动续接**
+**一次部署 · 三端互通 · 700 万字精准控速 · 手机手读零冲突避让 · 24h 多书智能配时 · 宣纸浅色 / 曜石深色双主题**
 
-[双端总览](#双端界面预览) | [桌面端全功能图解](#电脑端工作台功能预览-端口-26881) | [手机端全场景预览](#手机端全功能预览-端口-26880) | [核心对比](#为什么选择-wxread-auto) | [Docker 部署](#docker-一键部署推荐) | [常见问题](#常见问题-faq)
+[v2.0 升级亮点](#v20-核心引擎升级) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
 
 </div>
 
 ---
 
-**wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与本地环境打造的**微信读书自动阅读 / 自动刷阅读时长管理平台**。不同于只能在命令行跑固定参数的传统脚本，**wxread-auto** 内置 **Node 20 VM 协议签名沙箱**、**APScheduler 定时调度引擎**与 **SQLite WAL 数据中心**，启动后**同时开放手机端（`:26880`）与电脑端（`:26881`）两套独立 Web 前端**，跨端操作实时互通，真正做到 7x24 小时无人值守自动挂机阅读，轻松稳居微信读书阅读时长榜首。
+**wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与 Android 手机打造的**微信读书自动阅读与精细化排程平台**。内置 **Node 20 V8 VM 协议签名沙箱**、**SQLite WAL 持久连接池**、**HTTP/2 共享长连接客户端**与 **SSE 实时推送引擎**，部署后同时提供 **桌面端控制台（`:26881`）**、**移动应急 Web（`:26880`）** 以及 **Flutter Android 原生 App（含系统级 `UsageStatsManager` 微信读书前台零冲突守卫与下拉快捷磁贴）**。
 
 ---
 
-## 双端界面预览
+## v2.0 核心引擎升级
 
-![wxread-auto 双端同源界面预览](docs/ui-preview.png)
+1. **字数感知控速与完结推进引擎**
+   - 专为百万至 **700 万字超长篇网文**打造：自由设定 `0.3 ~ 50.0 万字/小时` 阅读速度，或直接输入「目标读完天数」双向实时反推所需速度，并按 `拟真精读 / 高效速读 / 极速推进` 自动分级提示。
+   - **三层字数解析 + O(1) 前缀和**：自动拉取全书字数与章节字数，支持跨章平滑滚进（单次 30s 心跳最多跨 3 个内容章，自动跳过 0 字封面/目录页）。
+   - **防回退进度同步与 100% 自动完结**：默认 `cloud_latest` 取手机云端与本地较新进度绝不倒退；抵达 100% 自动调用官方 `/web/book/markStatus` 标记已读完，并按设定执行「停刷 / 自动切下一本书 / 循环重读」。
+2. **手机永远优先 · 跨书零冲突在读守卫**
+   - 彻底解决「你在手机上看书 A，后台同时刷书 B 导致时长重叠矛盾」的问题。
+   - **双层四重防护**：
+     - **Android 原生客户端守卫**：通过 `UsageStatsManager` 每 2 秒监听 `com.tencent.weread` 前台状态，打开微信读书 2 秒内自动静默服务端；同步支持系统下拉控制中心「`wxread 避让`」快捷磁贴。
+     - **服务端 3 信号跨书探测**：自动扫描 `shelf/sync` 全书架任意书目进度变化 + 同书 `getProgress.appId` 设备指纹比对 + 官方 Skill `/readdata/detail` 增量核对。
+     - **网页顶部一键「我在看书」静音开关** + **静态免打扰禁刷时段**（默认晚间 `19:00-23:59` 强免打扰）。
+   - **长时手读和平等待**：你在手机上连续看 3~5 小时也不报错中断，挂机进入 `避让手机中` 状态，等你退出手机阅读并静默冷却（默认 10 分钟）后自动续刷剩余配额；且手机手读时长默认自动计入今日总目标，避免时长虚高。
+3. **多书智能配时与 24 小时甘特调度**
+   - 3 大开箱作息预设：`空闲穿插 + 晚间免打扰（推荐）`、`睡眠专属零冲突`、`全天候见缝插针`。
+   - 3 种多书分配策略：`按截止天数冲刺`、`按书籍权重比例`、`按优先级逐本刷完`，支持单书余量封顶与盈余自动重分配、20~45 分钟拟真切片与随机休息间隔、每日安全硬上限，每日凌晨 `00:05` 自动重算。
+4. **工业级性能与可观测性**
+   - SQLite WAL 持久化异步读写池、L1 内存 LRU + L2 SQLite 章节正文双层缓存、共享 `ClientRegistry` HTTP/2 长连接池、`/api/events` SSE 毫秒级推送（零闪烁局部 DOM 更新）、GZip 压缩、WRPA/WeRead/SQLite P95 性能遥测与一键在线热备份 `.db`。
 
-| 端别 | 默认端口 | 同端口兼容路径 | 界面特点 |
+---
+
+## 双主题界面与核心功能预览
+
+全站采用 **「宣纸墨韵」双主题设计**：浅色模式为宣纸暖白（`#F7F5F0`），深色模式为深邃曜石（`#0F1115`），支持零闪烁自动跟随系统或手动一键切换。
+
+### 1. 桌面工作台：总览看板（宣纸浅色 & 曜石深色）
+- 顶部集成「我在看书」全局静音避让开关、主题切换与 SSE 实时推送状态；Hero 卡片采用**双环仪表盘**（外环=今日总进度，内环=自动挂机与手机手读占比）。
+
+![电脑端总览看板 - 宣纸浅色](docs/preview-desktop-dashboard.png)
+
+![电脑端总览看板 - 曜石深色](docs/preview-desktop-dashboard-dark.png)
+
+### 2. 多书智能配时、24 小时甘特时间轴与免打扰守卫
+- 一屏统览 3 大作息预设、24 小时可视化甘特图（允许挂机窗 / 红色斜纹免打扰区 / 书籍切片 / 当前红线指针）、今日切片清单（支持一键跳过/重算）及全书预计读完日期（ETA）。
+
+![电脑端多书智能配时与 24h 甘特图](docs/preview-desktop-smart.png)
+
+### 3. 700 万字双向控速抽屉
+- 点击书架任意书籍展开右侧抽屉，支持一键「实时分析字数」、滑动设定 `0.3~50.0 万字/小时` 或反推目标读完天数，并勾选是否纳入「智能配时」自动排程池。
+
+![电脑端 700 万字双向控速任务抽屉](docs/preview-desktop-shelf-drawer.png)
+
+### 4. 系统性能遥测与 SQLite 在线热备份
+- 实时展示 WRPA 签名 P95、微信读书接口 RTT P95、SQLite WAL P95、章节缓存命中率与 SSE 连接数，并支持一键下载一致性 SQLite 热备份文件。
+
+![电脑端性能遥测与账号设置](docs/preview-desktop-settings.png)
+
+### 5. 移动端 5 视图双主题总览（端口 `:26880`）
+
+![手机端全功能 5 视图双主题总览](docs/preview-mobile-suite.png)
+
+---
+
+## Flutter Android 原生伴侣客户端
+
+项目在 [`mobile_app/`](mobile_app/) 提供了完整的 **Flutter Material 3 + Kotlin 原生 Android 客户端**（包名 `com.wxreadauto.app`）：
+
+- **直接安装**：前往本仓库 [GitHub Releases](https://github.com/shuo0007/wxread-auto/releases) 下载 `app-arm64-v8a-release.apk`（主流 64 位安卓手机推荐）或通用包 `app-release.apk`。
+- **多服务器档案 + SSE 实时推送**：支持保存多个自建节点（如 `http://你的服务器IP:26880` 或 NAT 映射地址），秒连后台并与桌面端数据 100% 互通。
+- **开启零冲突原生守卫**：
+  1. 在 App 底部进入「设置」-> 点击「去授权」开启 Android **使用情况访问权限（Usage Access）**；
+  2. 打开「开启前台常驻守卫服务」开关，之后只要你在手机上打开官方《微信读书》，2 秒内服务端自动进入避让；
+  3. 也可在 Android 下拉快捷控制中心编辑磁贴，拖出 **「wxread 避让」** 一键开关。
+- **本地源码构建**：
+  ```bash
+  cd mobile_app
+  flutter pub get
+  flutter build apk --release --split-per-abi
+  ```
+- 仓库已内置 `.github/workflows/build-apk.yml`，每次推送代码或发布 `v*` Tag 时自动执行 `flutter analyze`、`flutter test` 并构建 Release APK。
+
+---
+
+## 访问入口一览
+
+| 端别 | 默认端口 | 同端口兼容路径 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 手机端 Web 控制台 | `http://服务器IP:26880/` | `/mobile` 或 `/m` | 底部 4 Tab 导航、触控进度环、底栏抽屉快速开刷，完美适配手机浏览器 |
-| 电脑端桌面工作台 | `http://服务器IP:26881/` | `/desktop` 或 `/pc` | 左侧固定侧边栏、4 栏 KPI、近 7 日阅读趋势图、封面网格/列表与 CSV 导出 |
-
----
-
-## 电脑端工作台功能预览（端口 :26881）
-
-### 1. 总览看板、实时监控与近 7 日趋势
-- **4 栏核心指标**：今日累计阅读（已接入官方 Skill 接口实时校对）、运行中任务数、书架藏书量与本周累计排名。
-- **双段计时与走势图**：任务面板同步展示前端平滑每秒计时与服务端真实入账秒数；右侧集成近 7 日阅读时长柱状图及最近执行记录（支持一键清除记录）。
-
-![电脑端总览看板](docs/preview-desktop-dashboard.png)
-
-### 2. 书架管理：封面网格 / 列表视图与精确任务抽屉
-- **全量书架同步**：自动读取微信读书书架分组（含隐藏/归档分组）并统计每组书目数量，支持按进度/同步时间/书名排序与列表视图切换。
-- **右侧配置抽屉**：点击任意书籍直接打开配置抽屉，快速勾选阅读时长（15~120 分钟）、切换**立即开刷 / 每天定时 / 单次定时**、配置随机浮动延迟，起始章节默认**自动匹配微信读书云端最新进度**。
-
-![电脑端书架管理](docs/preview-desktop-shelf.png)
-
-![电脑端右侧任务配置抽屉](docs/preview-desktop-shelf-drawer.png)
-
-### 3. 阅读计划排程与批量调度
-- 每本书均可独立设定定时规则，表格直接展示**下次运行倒计时**、随机浮动范围、中文状态标签（`刷读中` / `空闲中` / `需扫码续期`）及启停开关。
-- 顶部支持**全部启用 / 全部停用**批处理操作；同时支持随时修改计划时长、运行时间或终止当前任务。
-
-![电脑端阅读计划管理](docs/preview-desktop-tasks.png)
-
-### 4. 执行记录审计、筛选与 CSV 导出
-- 完整记录每次开刷的起始与结束时间、有效入账秒数、心跳轮次及状态标签，支持按 `全部 / 刷读中 / 已完成 / 执行失败 / 已停止 / 已中断` 筛选。
-- 支持将最多 500 条历史记录一键导出为 **UTF-8 BOM CSV 文件**（Excel 直接打开无乱码），或一键清空历史记录。
-
-![电脑端执行记录与导出](docs/preview-desktop-logs.png)
-
-### 5. 微信扫码绑定、自动头像/API Key 获取与多渠道推送
-- **扫码即连**：支持微信扫码登录与异地登录 6 位 OTP 验证码弹窗，确认后自动识别微信读书头像与昵称并自动从官方 Skill 站点拉取 `API Key`。
-- **保活与推送**：后台每 6 小时自动续期 Cookie，支持设定每日阅读目标分钟数、配置 **Bark / PushPlus / Server 酱 / Telegram / 自定义 Webhook** 异常提醒，并展示双端直连入口。
-
-![电脑端微信扫码弹窗](docs/preview-desktop-qr-settings.png)
-
-![电脑端账号与系统设置](docs/preview-desktop-settings.png)
-
----
-
-## 手机端全功能预览（端口 :26880）
-
-针对移动端浏览器单手触控重构：顶部显示签名引擎状态与`电脑版`快捷切换，底部 4 Tab 覆盖**看板实时进度环、书架分组检索、底栏抽屉快速设定时、定时计划管理、系统设置与微信扫码绑定**，与电脑端数据实时完全互通。
-
-![手机端全功能 5 视图总览](docs/preview-mobile-suite.png)
-
----
-
-## 为什么选择 wxread-auto
-
-| 能力维度 | 传统命令行刷时长脚本 | wxread-auto 开源全栈控制台 |
-| :--- | :--- | :--- |
-| 交互方式 | 修改代码配置文件 + 终端黑框运行 | **手机端 + 电脑端双 Web 可视化控制台** |
-| 登录与鉴权 | 手动抓包复制 Cookie，过期后脚本直接报错中断 | **网页弹出二维码微信扫码绑定** + 异地 6 位 OTP 校验 + **每 6 小时自动续期** |
-| 签名与防检测 | 固定静态 Header，容易缺少 `x-wrpa-0` 或指纹失配 | **隔离 V8 VM 沙箱实时计算 `x-wrpa-0`** + `BrowserEnvFactory` 自动匹配全套设备特征 |
-| 选书与进度 | 手工填 `bookId` / 章节编号，易从第一章重复刷 | **一键同步完整书架分组** + 自动读取云端 `getProgress` **无缝接续手机端阅读位置** |
-| 定时与多任务 | 依赖外部 Crontab，无冲突控制 | **内置精细计划引擎**：每本书独立设定目标分钟、每日/单次定时、随机抖动与单账号互斥锁 |
-| 时长校对与统计 | 仅靠脚本估计，不知是否真实入账 | **自动拉取微信读书 Skill `API Key`**，直接对照官方 `/readdata/detail` 与近 7 日趋势图 |
-| 部署运维 | 手动配置 Python/Node 环境 | **`docker compose up -d --build` 一键启动**，内置异常推送（Bark / PushPlus / Server 酱 / Telegram） |
-
----
-
-## 核心功能亮点
-
-- **免手工配参数，扫码即走**：扫码登录成功即自动识别微信真实头像、昵称，并从官方 [微信读书 Skill](https://weread.qq.com/r/weread-skills) 接口自动同步专属 `API Key` 用于官方数据校准。
-- **真实模拟人类阅读心跳**：支持 `txt`（`t_0/t_1`）与 `epub`（`e_0/e_1/e_3`）章节正文解密，按实际字符数推进 `co` 偏移、计算百分比 `pr`、截取真实 20 字正文摘要 `sm` 并自动跨章翻页；客户端心跳与服务端入账平滑同步，实时计时连贯不归零。
-- **全中文清晰状态反馈**：`空闲中`、`刷读中`、`已完成`、`已停止`、`需扫码续期`、`执行失败`、`已中断` 全站统一中文语义，支持历史执行记录按状态筛选、一键清除与导出 CSV 报表。
-- **安全与隐私友好**：未显式配置 `WEREAD_JWT_SECRET` 时首次启动自动生成 256 位随机密钥并持久化在 `./data/.jwt_secret`；SQLite 默认启用 `WAL` 并发模式避免任务读写锁库。
-
----
-
-## 系统架构示意图
-
-![wxread-auto 系统架构与双端同源拓扑](docs/architecture.png)
-
-### 全自动阅读、进度匹配与 Cookie 保活链路
-
-![wxread-auto 全自动阅读与保活核心链路](docs/workflow-sequence.png)
-
-<details>
-<summary>展开查看 GitHub 原生 Mermaid 架构图</summary>
-
-```mermaid
-flowchart TB
-    Mobile["手机端浏览器 :26880"] -->|"HTTP /api/*"| Router["共享 FastAPI + 双端静态资源"]
-    Desktop["电脑端浏览器 :26881"] -->|"HTTP /api/*"| Router
-    Router --> Scheduler["APScheduler 调度引擎 (单账号互斥锁 + 6h自动续期)"]
-    Router --> DB["SQLite WAL 数据库 (data/weread.db)"]
-    Scheduler --> DB
-    Scheduler --> Client["WeReadClient 长连接池 (IPv4 Keep-Alive)"]
-    Router --> Client
-    Client -->|"POST /sign"| Sidecar["Node 20 VM 签名沙箱 (127.0.0.1:28765)"]
-    Client -->|"登录 / 书架 / 心跳"| WeRead["weread.qq.com & i.weread.qq.com"]
-```
-
-</details>
+| Flutter Android 原生 App | 连接任意服务端端口 | — | 含原生 `UsageStatsManager` 前台零冲突守卫与系统下拉快捷磁贴 |
+| 电脑端桌面工作台 | `http://服务器IP:26881/` | `/desktop` 或 `/pc` | 6 大侧栏模块、双环看板、24h 甘特图、700 万字控速抽屉、遥测与热备份 |
+| 手机端应急 Web 控制台 | `http://服务器IP:26880/` | `/mobile` 或 `/m` | 底部 4 Tab、双主题、智能配时与单书计划双视图，无需装 App 应急可用 |
 
 ---
 
@@ -145,46 +121,34 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-启动完成后同时打开两个 Web 入口（默认采用不常用高端口 `26880` / `26881`，避免与 `8080/3000/8000` 等常见服务冲突）：
-
-- **手机端控制台**：`http://<服务器IP>:26880/`（也可通过 `:26881/mobile` 访问）
-- **电脑端工作台**：`http://<服务器IP>:26881/`（也可通过 `:26880/desktop` 访问）
-- **默认后台管理密码**：`weread123`（公网部署强烈建议通过 `WEREAD_PANEL_PASSWORD` 或网页「账号与设置」修改）
-
-### Nginx / Caddy 反向代理参考（可选）
-
-如果服务器仅开放域名 `443` 端口，可反代至电脑端 `26881`，需要手机界面时直接在域名后加 `/mobile` 即可：
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name wxread.example.com;
-
-    location / {
-        proxy_pass http://127.0.0.1:26881;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    }
-}
-```
+- **默认后台管理密码**：`weread123`（公网部署强烈建议通过 `WEREAD_PANEL_PASSWORD` 或网页「账号与设置」修改）。
+- **Nginx 反向代理注意**：v2.0 使用 `/api/events` SSE 实时推送，若经过 Nginx 反代，请关闭缓冲以获得最佳实时体验：
+  ```nginx
+  location /api/events {
+      proxy_pass http://127.0.0.1:26881;
+      proxy_http_version 1.1;
+      proxy_set_header Connection "";
+      proxy_buffering off;
+      proxy_cache off;
+      proxy_read_timeout 3600s;
+  }
+  ```
 
 ---
 
 ## 本地运行与开发启动
 
-需要本地安装 Python 3.11+ 与 Node.js 20+：
+需要 Python 3.10+ 与 Node.js 20+：
 
 ```powershell
-# Windows PowerShell 一键启动（自动拉起 Node VM 侧车与双端口服务）
+# Windows PowerShell 一键启动
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r backend/requirements.txt
 .\start.ps1
 ```
 
-Linux / macOS 一键启动：
-
 ```bash
+# Linux / macOS 一键启动
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
 chmod +x start.sh && ./start.sh
@@ -192,78 +156,32 @@ chmod +x start.sh && ./start.sh
 
 ---
 
-## 环境变量说明
+## 系统架构示意图
 
-| 变量名 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `WEREAD_PANEL_PASSWORD` | `weread123` | Web 控制台管理密码（强烈建议公网环境修改） |
-| `WEREAD_JWT_SECRET` | 自动随机生成 | 登录 JWT 密钥，未设置时持久化至 `data/.jwt_secret` |
-| `WEREAD_MOBILE_PORT` | `26880` | 手机端前端监听端口 |
-| `WEREAD_DESKTOP_PORT` | `26881` | 电脑端前端监听端口 |
-| `WEREAD_COOKIE_RENEW_HOURS` | `6` | 后台自动保活 Cookie 续期间隔（小时） |
-| `WEREAD_DEFAULT_DAILY_GOAL_MINUTES` | `60` | 默认每日阅读时长目标（分钟） |
-| `WEREAD_API_KEY` | 空（自动同步） | 微信读书 Skill 官方统计校准 Key |
-| `TZ` | `Asia/Shanghai` | 容器与定时调度时区 |
-
----
-
-## 项目目录结构
-
-```text
-wxread-auto/
-├── backend/
-│   ├── app/
-│   │   ├── api/            # JWT 鉴权、Pydantic 模型、双端共享 REST 接口
-│   │   ├── core/           # 配置加载、加密哈希与加解密、浏览器环境工厂、HTTP/WRPA 客户端
-│   │   ├── models/         # SQLite WAL 初始化与异步 CRUD 仓储
-│   │   ├── services/       # APScheduler 调度器、官方时长统计、多渠道消息推送
-│   │   ├── launcher.py     # Node VM 侧车守护与双端口并发启动入口
-│   │   └── main.py         # Mobile / Desktop 双模式 ASGI 工厂
-│   ├── tests/              # pytest 单元测试与双端集成测试
-│   └── requirements.txt
-├── frontend/
-│   ├── shared/             # 双端共享中文状态字典与 API 请求模块
-│   ├── mobile/             # 手机端管理面板 (:26880)
-│   └── desktop/            # 电脑端桌面工作台 (:26881)
-├── wrpa_sidecar/           # Node 20 隔离 V8 VM 签名侧车服务
-├── docs/                   # 系统架构图、核心流程图与双端 UI 预览图
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example
-├── start.ps1
-├── start.sh
-└── LICENSE
+```mermaid
+flowchart TB
+    Android["Flutter Android 原生 App\n(Kotlin UsageStats 守卫 + 快捷磁贴)"] -->|"REST + SSE + /api/guard/mute"| API["FastAPI 共享核心 (GZip + SSE EventBus)"]
+    Desktop["电脑端桌面工作台 :26881"] -->|"REST + SSE"| API
+    Mobile["手机应急 Web :26880"] -->|"REST + SSE"| API
+    API --> Guard["ActivityGuardService\n(Android 静音 + DND + 3信号跨书探测)"]
+    API --> Alloc["TimeAllocatorService\n(多书预算 / 24h 甘特切片)"]
+    API --> Sched["SchedulerService + BookProgressEngine\n(0.3~50万字/h + 100%自动完结)"]
+    Sched --> Guard
+    Sched --> DB["SQLite WAL 持久连接池 + L1/L2 章节缓存"]
+    Sched --> Pool["ClientRegistry (HTTP/2 共享长连接池)"]
+    Pool -->|"POST /sign"| Sidecar["Node 20 V8 VM 签名沙箱 (127.0.0.1:28765)"]
+    Pool -->|"登录 / 书架 / 进度 / 心跳 / 完结"| WeRead["weread.qq.com & i.weread.qq.com"]
 ```
 
 ---
 
 ## 常见问题 FAQ
 
-1. **会自动接续我手机上的阅读进度吗？**
-   会。创建计划时起始章节保持默认「自动匹配云端进度」，开刷前系统会自动请求 `/web/book/getProgress` 拉取你在手机端最新读到的章节与字符偏移量并继续推进。
-2. **扫码后 Cookie 放着不用几天会过期吗？**
-   调度引擎每隔 6 小时（可通过 `WEREAD_COOKIE_RENEW_HOURS` 调整）会自动调用微信读书续期接口刷新 `wr_skey`。如长时间未续期或触发风控验证码，控制台和配置的推送渠道会即时发送提醒。
-3. **支持同时刷两本书或切换不同书吗？**
-   可以给任意多本书创建各自独立的定时计划。为符合正常阅读逻辑、避免同账号时间轴重叠导致官方判定无效，同一时刻单账号自动通过互斥锁排队串行阅读。
-4. **如何确认时长真的同步到了微信读书官方记录？**
-   登录完成后项目会自动获取你账号下的微信读书官方 Skill `API Key`，看板中的「今日累计阅读」与「近 7 日阅读趋势图」直接由官方 `/readdata/detail` 网关校准返回，与手机端《阅读统计》实时一致。
-
----
-
-## 自动化测试
-
-```powershell
-# 1. Node VM 签名沙箱自检
-node wrpa_sidecar/test_vm.js
-
-# 2. 后端协议、调度与双端集成测试
-$env:PYTHONPATH="backend"; .\.venv\Scripts\python.exe -m pytest backend/tests -v
-```
-
----
-
-## 开源协议与免责声明
-
-1. 本仓库遵循 [MIT License](LICENSE) 开源，欢迎 Star、Issue 与 Pull Request。
-2. 上传或二次分发前请确保 `.gitignore` 处于生效状态，切勿将个人 `data/weread.db`、`.jwt_secret` 与 `.env` 提交至公共仓库。
-3. 本项目仅用于个人阅读时间统计研究、前后端全栈学习及合法合规场景下的个人电子书阅读辅助，使用者需遵守相关平台服务协议。
+1. **我在手机上正常看书（比如看书 B），后台在刷书 A，会不会时间重叠矛盾？**
+   不会。开启 Android 原生守卫后，你一打开微信读书 App，2 秒内服务端就会进入 `避让手机中` 静默暂停；即使未安装 App，服务端 3 信号跨书探测也会通过全书架进度扫描和 Skill 增量自动识别你在看其他书，并立刻避让等待。等你看完退出并经过 10 分钟静默冷却后，后台自动续刷剩余时长，且你手读的时间默认自动计入今日总目标。
+2. **一本书 700 万字，想按每小时 8 万字或者 30 天读完怎么设置？**
+   在书架或计划抽屉中点击「实时分析字数」，然后直接拖动速度滑块（`0.3~50.0 万字/小时`）或在「目标读完天数」里填 `30`，系统会自动双向换算并精确控制每次心跳推进的字数与跨章节奏，读到 100% 时自动调用微信读书官方接口标记已读完。
+3. **扫码后 Cookie 放着不用会过期吗？**
+   调度引擎每隔 6 小时（可通过 `WEREAD_COOKIE_RENEW_HOURS` 调整）自动续期 `wr_skey`；如触发风控或需重新扫码，控制台和推送渠道（Bark / PushPlus / Server 酱 / Telegram / Webhook）会立即提醒。
+4. **旧版升级到 v2.0 会丢失数据吗？**
+   不会。v2.0 启动时会自动对现有 `data/weread.db` 执行幂等字段迁移，完整保留原有账号 Cookie、书架、计划、管理密码与历史记录。

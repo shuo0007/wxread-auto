@@ -4,11 +4,13 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import routes
-from .models.db import init_db
+from .core.client_registry import client_registry
+from .models.db import close_db_pools, init_db
 from .services.scheduler_service import SchedulerService
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
@@ -42,7 +44,9 @@ async def _shared_lifespan(_: FastAPI):
                     await routes.scheduler_service.shutdown()
                     routes.scheduler_service = None
                 await routes.close_cached_clients()
+                await client_registry.close_all()
                 await routes.wrpa_client.aclose()
+                await close_db_pools()
 
 
 def _resolve_ui_html(mode: str) -> Path:
@@ -55,6 +59,7 @@ def _resolve_ui_html(mode: str) -> Path:
 def create_app(default_ui: Literal["mobile", "desktop"] = "mobile") -> FastAPI:
     title = "wxread-auto Mobile" if default_ui == "mobile" else "wxread-auto Desktop"
     instance = FastAPI(title=title, lifespan=_shared_lifespan)
+    instance.add_middleware(GZipMiddleware, minimum_size=512)
     instance.include_router(routes.router)
     for sub in ("shared", "mobile", "desktop"):
         sub_dir = FRONTEND_DIR / sub

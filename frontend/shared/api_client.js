@@ -1,8 +1,12 @@
 const state = {
   token: localStorage.getItem('wr_panel_token') || '',
   tab: 'dashboard',
+  mobileTasksSubTab: 'smart',
   dashboard: null,
   stats: null,
+  smartPlan: null,
+  guard: null,
+  telemetry: null,
   books: [],
   tasks: [],
   logs: [],
@@ -16,7 +20,13 @@ const state = {
   qrAbort: null,
   showAllLogs: false,
   dashFetchedAt: 0,
+  sseConnected: false,
 };
+
+let _sseSource = null;
+let _sseRetryTimer = null;
+let _sseRetryDelay = 2000;
+let _sseHandlers = null;
 
 function showToast(msg, kind = 'info') {
   const root = document.getElementById('toast-root');
@@ -51,6 +61,7 @@ async function api(path, opts = {}) {
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   const res = await fetch(`/api${path}`, Object.assign({}, opts, { headers }));
   if (res.status === 401) {
+    disconnectEventStream();
     state.token = '';
     localStorage.removeItem('wr_panel_token');
     if (typeof showLogin === 'function') showLogin();
@@ -59,6 +70,60 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || '请求失败');
   return data;
+}
+
+function disconnectEventStream() {
+  if (_sseRetryTimer) {
+    clearTimeout(_sseRetryTimer);
+    _sseRetryTimer = null;
+  }
+  if (_sseSource) {
+    try { _sseSource.close(); } catch (_) {}
+    _sseSource = null;
+  }
+  state.sseConnected = false;
+  if (_sseHandlers && typeof _sseHandlers.onStatus === 'function') {
+    _sseHandlers.onStatus(false);
+  }
+}
+
+function connectEventStream(handlers = {}) {
+  _sseHandlers = handlers;
+  if (!state.token || typeof EventSource === 'undefined') return;
+  disconnectEventStream();
+  try {
+    const src = new EventSource(`/api/events?token=${encodeURIComponent(state.token)}`);
+    _sseSource = src;
+    src.addEventListener('hello', () => {
+      state.sseConnected = true;
+      _sseRetryDelay = 2000;
+      if (typeof handlers.onStatus === 'function') handlers.onStatus(true);
+    });
+    const bindEv = (evName, cb) => {
+      if (typeof cb !== 'function') return;
+      src.addEventListener(evName, (ev) => {
+        try { cb(JSON.parse(ev.data || '{}')); } catch (_) { cb({}); }
+      });
+    };
+    bindEv('task_heartbeat', handlers.onTaskHeartbeat);
+    bindEv('task_status', handlers.onTaskStatus);
+    bindEv('guard_state', handlers.onGuardState);
+    bindEv('slice_update', handlers.onSliceUpdate);
+    src.onerror = () => {
+      state.sseConnected = false;
+      if (typeof handlers.onStatus === 'function') handlers.onStatus(false);
+      try { src.close(); } catch (_) {}
+      _sseSource = null;
+      if (state.token && !_sseRetryTimer) {
+        const delay = _sseRetryDelay;
+        _sseRetryDelay = Math.min(15000, Math.round(_sseRetryDelay * 1.8));
+        _sseRetryTimer = setTimeout(() => {
+          _sseRetryTimer = null;
+          if (state.token) connectEventStream(_sseHandlers || {});
+        }, delay);
+      }
+    };
+  } catch (_) {}
 }
 
 async function downloadLogsCsv() {
@@ -77,9 +142,30 @@ async function downloadLogsCsv() {
   URL.revokeObjectURL(url);
 }
 
+async function downloadDbBackup() {
+  const headers = {};
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  const res = await fetch('/api/system/backup', { headers });
+  if (!res.ok) throw new Error('数据库备份下载失败');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const cd = res.headers.get('content-disposition') || '';
+  const m = cd.match(/filename="?([^";]+)"?/i);
+  a.download = m ? m[1] : 'wxread-auto-backup.db';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 function calcLiveTaskSec(t, data) {
   const settled = Math.max(0, Number(t.elapsed_seconds || 0));
   const target = Math.max(60, Number(t.target_minutes || 30) * 60);
+  if (t.status === 'yielding' || t.status === 'queued') {
+    return { settled, live: settled, target };
+  }
   const startMs = t.last_run_at ? Date.parse(t.last_run_at) : NaN;
   const serverNowMs = Number(data?.server_time_ms || Date.now());
   if (!Number.isFinite(startMs)) return { settled, live: settled, target };

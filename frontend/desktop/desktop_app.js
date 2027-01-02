@@ -12,6 +12,7 @@ function closeModal() {
 }
 
 function showLogin() {
+  disconnectEventStream();
   document.getElementById('login-view').classList.remove('hidden');
   document.getElementById('main-view').classList.add('hidden');
 }
@@ -19,20 +20,47 @@ function showLogin() {
 function showMain() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('main-view').classList.remove('hidden');
+  applyTheme(getTheme());
+  startDesktopSse();
   switchTab(state.tab);
   api('/weauth/prewarm', { method: 'POST' }).catch(() => {});
+}
+
+function startDesktopSse() {
+  connectEventStream({
+    onStatus: (live) => updateSseBadge(live),
+    onTaskHeartbeat: () => {
+      if (state.tab === 'dashboard') loadDesktopDashboard().catch(() => {});
+    },
+    onTaskStatus: () => {
+      if (state.tab === 'dashboard') loadDesktopDashboard().catch(() => {});
+      else if (state.tab === 'tasks') loadDesktopTasks().catch(() => {});
+    },
+    onGuardState: (g) => {
+      state.guard = g;
+      if (state.dashboard) state.dashboard.guard = g;
+      updateGuardMuteButton(g);
+      if (state.tab === 'dashboard') renderDesktopDashboard();
+      else if (state.tab === 'smart') loadDesktopSmartPlan().catch(() => {});
+    },
+    onSliceUpdate: () => {
+      if (state.tab === 'smart') loadDesktopSmartPlan().catch(() => {});
+      else if (state.tab === 'dashboard') loadDesktopDashboard().catch(() => {});
+    },
+  });
 }
 
 async function switchTab(tab) {
   state.tab = tab;
   document.querySelectorAll('.sb-item').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   document.querySelectorAll('.tab-pane').forEach((el) => el.classList.add('hidden'));
-  document.getElementById(`tab-${tab}`).classList.remove('hidden');
-  const titles = { dashboard: '总览看板', shelf: '书架管理', tasks: '阅读计划', logs: '执行记录', settings: '账号与设置' };
+  document.getElementById(`tab-${tab}`)?.classList.remove('hidden');
+  const titles = { dashboard: '总览看板', shelf: '书架管理', smart: '智能配时与防冲突', tasks: '阅读计划', logs: '执行记录', settings: '账号与设置' };
   document.getElementById('hdr-title').textContent = titles[tab] || '工作台';
   try {
     if (tab === 'dashboard') await loadDesktopDashboard();
     if (tab === 'shelf') await loadDesktopShelf();
+    if (tab === 'smart') await loadDesktopSmartPlan();
     if (tab === 'tasks') await loadDesktopTasks();
     if (tab === 'logs') await loadDesktopLogs();
     if (tab === 'settings') await loadDesktopSettings();
@@ -60,6 +88,165 @@ async function syncShelfDesktop(btn) {
   });
 }
 
+async function analyzeBookDesktop(bookId, btn) {
+  await withBtnBusy(btn, '分析中...', async () => {
+    const r = await api(`/books/${encodeURIComponent(bookId)}/analyze`, { method: 'POST' });
+    const idx = state.books.findIndex((b) => String(b.book_id) === String(bookId));
+    if (idx >= 0) {
+      state.books[idx].total_words = r.total_words;
+      state.books[idx].chapter_count = r.chapter_count;
+      state.books[idx].progress_pct = r.progress_pct;
+      state.books[idx].is_finished = r.is_finished ? 1 : 0;
+    }
+    showToast(`字数分析完成：${fmtWords(r.total_words)}（${r.chapter_count} 章 · 已读 ${Number(r.progress_pct || 0).toFixed(1)}%）`, 'ok');
+    if (state.tab === 'shelf') renderDesktopShelf();
+    if (state.drawerTarget && String(state.drawerTarget.bookId) === String(bookId)) {
+      state.drawerTarget.totalWords = r.total_words;
+      state.drawerTarget.readWords = r.read_words;
+      refreshDwEstimate('wph');
+    }
+  });
+}
+
+async function toggleGuardMuteDesktop(btn) {
+  const g = state.guard || {};
+  await withBtnBusy(btn, '切换中...', async () => {
+    if (g.muted) {
+      const res = await api('/guard/resume', { method: 'POST', body: JSON.stringify({ source: 'manual' }) });
+      state.guard = res;
+      showToast('已解除静音避让，挂机任务恢复就绪', 'ok');
+    } else {
+      const res = await api('/guard/mute', { method: 'POST', body: JSON.stringify({ minutes: 0, source: 'manual' }) });
+      state.guard = res;
+      showToast('已开启「我在看书」静音避让，自动挂机已暂停', 'ok');
+    }
+    updateGuardMuteButton(state.guard);
+    if (state.tab === 'dashboard') await loadDesktopDashboard();
+    else if (state.tab === 'smart') await loadDesktopSmartPlan();
+  });
+}
+
+async function resumeGuardDesktop(btn) {
+  await withBtnBusy(btn, '恢复中...', async () => {
+    const res = await api('/guard/resume', { method: 'POST', body: JSON.stringify({ source: 'manual' }) });
+    state.guard = res;
+    updateGuardMuteButton(res);
+    showToast('已解除避让，挂机任务恢复运行', 'ok');
+    if (state.tab === 'dashboard') await loadDesktopDashboard();
+    else if (state.tab === 'smart') await loadDesktopSmartPlan();
+  });
+}
+
+async function probeGuardDesktop(btn) {
+  await withBtnBusy(btn, '探测中...', async () => {
+    const res = await api('/guard/probe', { method: 'POST' });
+    state.guard = res.guard || state.guard;
+    updateGuardMuteButton(state.guard);
+    const dec = res.decision || {};
+    showToast(dec.reason || (dec.allowed ? '手机空闲' : '检测到避让条件'), dec.allowed ? 'ok' : 'info');
+    if (state.tab === 'dashboard') await loadDesktopDashboard();
+    else if (state.tab === 'smart') await loadDesktopSmartPlan();
+  });
+}
+
+async function applySmartPresetDesktop(presetKey, btn) {
+  await withBtnBusy(btn, null, async () => {
+    await api('/smart-plan', {
+      method: 'PUT',
+      body: JSON.stringify({ smart_preset: presetKey, apply_preset_slots: true, auto_rebuild: true }),
+    });
+    showToast('已应用作息预设并重算排程', 'ok');
+    await loadDesktopSmartPlan();
+  });
+}
+
+function setSmartStrategyDesktop(strategy) {
+  const inp = document.getElementById('sp-strategy');
+  if (inp) inp.value = strategy;
+  if (state.smartPlan) state.smartPlan.smart_strategy = strategy;
+  renderDesktopSmartPlan();
+}
+
+function collectDndSlotsDesktop() {
+  const list = [];
+  document.querySelectorAll('#gd-dnd-list [data-dnd-idx]').forEach((row) => {
+    list.push({
+      label: row.querySelector('[data-dnd-field="label"]')?.value || '免打扰',
+      start: row.querySelector('[data-dnd-field="start"]')?.value || '19:00',
+      end: row.querySelector('[data-dnd-field="end"]')?.value || '23:59',
+      enabled: Boolean(row.querySelector('[data-dnd-field="enabled"]')?.checked),
+    });
+  });
+  return list;
+}
+
+function addDndSlotDesktop() {
+  if (!state.smartPlan) return;
+  if (!state.smartPlan.guard) state.smartPlan.guard = { guard_dnd_slots: [] };
+  const cur = collectDndSlotsDesktop();
+  cur.push({ label: '自定义免打扰', start: '20:00', end: '22:30', enabled: true });
+  state.smartPlan.guard.guard_dnd_slots = cur;
+  renderDesktopSmartPlan();
+}
+
+function removeDndSlotDesktop(idx) {
+  if (!state.smartPlan?.guard) return;
+  const cur = collectDndSlotsDesktop();
+  cur.splice(idx, 1);
+  state.smartPlan.guard.guard_dnd_slots = cur;
+  renderDesktopSmartPlan();
+}
+
+async function saveSmartPlanDesktop(btn) {
+  await withBtnBusy(btn, '保存中...', async () => {
+    const body = {
+      smart_plan_enabled: Boolean(document.getElementById('sp-enabled')?.checked),
+      smart_strategy: document.getElementById('sp-strategy')?.value || 'deadline',
+      smart_daily_budget_minutes: Number(document.getElementById('sp-budget')?.value || 120),
+      smart_daily_hard_cap_minutes: Number(document.getElementById('sp-hardcap')?.value || 360),
+      smart_slice_min_minutes: Number(document.getElementById('sp-smin')?.value || 20),
+      smart_slice_max_minutes: Number(document.getElementById('sp-smax')?.value || 45),
+      count_manual_reading_toward_goal: Boolean(document.getElementById('sp-count-manual')?.checked),
+      auto_rebuild: true,
+    };
+    await api('/smart-plan', { method: 'PUT', body: JSON.stringify(body) });
+    showToast('智能配时配置已保存并生成今日排程', 'ok');
+    await loadDesktopSmartPlan();
+  });
+}
+
+async function rebuildSmartPlanDesktop(btn) {
+  await withBtnBusy(btn, '重算中...', async () => {
+    await api('/smart-plan/rebuild', { method: 'POST' });
+    showToast('今日智能配时排程已重算', 'ok');
+    await loadDesktopSmartPlan();
+  });
+}
+
+async function skipSliceDesktop(sliceId, btn) {
+  await withBtnBusy(btn, '处理中...', async () => {
+    await api(`/smart-plan/slices/${sliceId}/skip`, { method: 'POST' });
+    showToast('已跳过该时段切片', 'ok');
+    await loadDesktopSmartPlan();
+  });
+}
+
+async function saveGuardDesktop(btn) {
+  await withBtnBusy(btn, '保存中...', async () => {
+    const body = {
+      guard_enabled: Boolean(document.getElementById('gd-enabled')?.checked),
+      guard_auto_resume: Boolean(document.getElementById('gd-autoresume')?.checked),
+      guard_cooldown_minutes: Number(document.getElementById('gd-cooldown')?.value || 10),
+      guard_dnd_slots: collectDndSlotsDesktop(),
+    };
+    const res = await api('/guard', { method: 'PUT', body: JSON.stringify(body) });
+    state.guard = res;
+    updateGuardMuteButton(res);
+    showToast('手机在读守卫配置已更新', 'ok');
+    await loadDesktopSmartPlan();
+  });
+}
+
 async function startTaskDesktop(id, btn) { await withBtnBusy(btn, '启动...', async () => { await api(`/tasks/${id}/start`, { method: 'POST' }); showToast('阅读任务已开始', 'ok'); await switchTab('dashboard'); }); }
 async function stopTaskDesktop(id, btn) { await withBtnBusy(btn, '停止...', async () => { await api(`/tasks/${id}/stop`, { method: 'POST' }); showToast('已发送停止指令'); await loadDesktopDashboard(); if (state.tab === 'tasks') await loadDesktopTasks(); }); }
 async function toggleTaskDesktop(id, en, btn) { await withBtnBusy(btn, '...', async () => { await api(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify({ enabled: Boolean(en) }) }); showToast(en ? '计划已启用' : '计划已停用', 'ok'); await loadDesktopTasks(); }); }
@@ -70,11 +257,34 @@ async function autoApiKeyDesktop(btn) { await withBtnBusy(btn, '获取中...', a
 async function saveSettingsDesktop(btn) { await withBtnBusy(btn, '保存中...', async () => { await api('/settings', { method: 'PUT', body: JSON.stringify({ weread_api_key: document.getElementById('set-apikey')?.value, daily_goal_minutes: Number(document.getElementById('set-goal')?.value || 60), push_channel: document.getElementById('set-ch')?.value, push_target: document.getElementById('set-target')?.value, panel_password: document.getElementById('set-pwd')?.value }) }); showToast('设置已保存', 'ok'); await loadDesktopDashboard(); }); }
 async function testPushDesktop(btn) { await withBtnBusy(btn, '测试中...', async () => { const r = await api('/settings/test-push', { method: 'POST' }); showToast(r.sent ? '推送发送成功' : `未发送: ${r.reason || r.status}`, r.sent ? 'ok' : 'error'); }); }
 async function logoutAccountDesktop(btn) { await withBtnBusy(btn, '解绑中...', async () => { await api('/weauth/logout', { method: 'POST' }); showToast('账号已解绑', 'ok'); await loadDesktopSettings(); }); }
-function logoutPanelDesktop() { state.token = ''; localStorage.removeItem('wr_panel_token'); showLogin(); showToast('已退出登录'); }
+function logoutPanelDesktop() { disconnectEventStream(); state.token = ''; localStorage.removeItem('wr_panel_token'); showLogin(); showToast('已退出登录'); }
 
 function openDesktopTaskDrawer(bookId, runNow) {
   const b = state.books.find((x) => String(x.book_id) === String(bookId)) || { book_id: bookId, title: bookId };
-  openDesktopDrawerForm({ bookId: String(b.book_id), bookTitle: b.title || String(b.book_id), mode: runNow ? 'immediate' : 'daily', minutes: 45, time: '08:30', runAt: '', jitter: 5, chapterUid: 0, editId: null });
+  const totalWords = Number(b.total_words || 0);
+  const pct = Number(b.progress_pct || b.progress || 0);
+  const readWords = totalWords > 0 ? Math.round(totalWords * Math.min(100, pct) / 100) : 0;
+  openDesktopDrawerForm({
+    bookId: String(b.book_id),
+    bookTitle: b.title || String(b.book_id),
+    mode: runNow ? 'immediate' : 'daily',
+    minutes: 45,
+    time: '08:30',
+    runAt: '',
+    jitter: 5,
+    chapterUid: 0,
+    editId: null,
+    totalWords,
+    readWords,
+    wordsPerHour: 4.0,
+    targetFinishDays: 0,
+    progressSyncMode: 'cloud_latest',
+    onFinishAction: 'mark_stop',
+    autoMarkFinish: true,
+    inSmartPlan: false,
+    weight: 10,
+    priority: 100,
+  });
 }
 
 function openEditTaskDrawer(taskId) {
@@ -82,19 +292,128 @@ function openEditTaskDrawer(taskId) {
   if (!t) return;
   const parts = String(t.cron_expr || '0 8 * * *').split(/\s+/);
   const hhmm = `${String(parts[1] || '8').padStart(2, '0')}:${String(parts[0] || '0').padStart(2, '0')}`;
-  openDesktopDrawerForm({ bookId: t.book_id, bookTitle: t.book_title, mode: t.schedule_type || 'daily', minutes: t.target_minutes || 30, time: hhmm, runAt: t.run_at || '', jitter: Number(t.jitter_minutes ?? 5), chapterUid: Number(t.current_chapter_uid || 0), editId: t.id, enabled: Boolean(t.enabled) });
+  const totalWords = Number(t.total_words || 0);
+  const remWords = Number(t.remaining_words || 0);
+  openDesktopDrawerForm({
+    bookId: t.book_id,
+    bookTitle: t.book_title,
+    mode: t.schedule_type || 'daily',
+    minutes: t.target_minutes || 30,
+    time: hhmm,
+    runAt: t.run_at || '',
+    jitter: Number(t.jitter_minutes ?? 5),
+    chapterUid: Number(t.current_chapter_uid || 0),
+    editId: t.id,
+    enabled: Boolean(t.enabled),
+    totalWords,
+    readWords: Math.max(0, totalWords - remWords),
+    wordsPerHour: Number(t.words_per_hour || 4.0),
+    targetFinishDays: Number(t.target_finish_days || 0),
+    progressSyncMode: t.progress_sync_mode || 'cloud_latest',
+    onFinishAction: t.on_finish_action || 'mark_stop',
+    autoMarkFinish: t.auto_mark_finish !== 0,
+    inSmartPlan: Boolean(t.in_smart_plan),
+    weight: Number(t.weight || 10),
+    priority: Number(t.priority || 100),
+  });
+}
+
+function refreshDwEstimate(driver = 'wph') {
+  const tgt = state.drawerTarget || {};
+  const wphInp = document.getElementById('dw-wph');
+  const wphRange = document.getElementById('dw-wph-range');
+  const daysInp = document.getElementById('dw-days');
+  const minInp = document.getElementById('dw-min');
+  const sumEl = document.getElementById('dw-speed-summary');
+  if (!wphInp || !sumEl) return;
+
+  const dailyMin = Math.max(15, Number(minInp?.value || 45));
+  let wph = Number(wphInp.value || 4.0);
+  let days = Number(daysInp?.value || 0);
+
+  const est = driver === 'days' && days > 0 && tgt.totalWords > 0
+    ? estimatePlanLocal({ totalWords: tgt.totalWords, readWords: tgt.readWords || 0, days, dailyMin })
+    : estimatePlanLocal({ totalWords: tgt.totalWords || 0, readWords: tgt.readWords || 0, wph, dailyMin });
+
+  if (driver === 'days' && days > 0 && tgt.totalWords > 0) {
+    wphInp.value = est.wordsPerHour;
+    if (wphRange) wphRange.value = est.wordsPerHour;
+  } else {
+    if (wphRange && driver === 'wph') wphRange.value = Math.min(50, Math.max(0.3, wph));
+    if (wphInp && driver === 'range') wphInp.value = wphRange.value;
+  }
+  const wordsLabel = tgt.totalWords > 0
+    ? `全书 ${fmtWords(tgt.totalWords)}（剩余 ${fmtWords(est.remainingWords)}） · 预计总耗时 ${est.remainingHours} 小时 · 约 ${est.remainingDays} 天读完（${est.etaDate}）`
+    : '尚未获取全书字数，点击右侧「测字数」即可精确推算读完天数';
+  sumEl.innerHTML = `<div class="row" style="margin-bottom:4px;"><span class="risk-badge ${est.risk.level}">${esc(est.risk.label)} · ${est.wordsPerHour} 万字/小时</span>${est.exceededCap ? '<span class="badge err">已触达 50 万字/小时安全上限</span>' : ''}</div><div class="muted num" style="font-size:12px;">${esc(wordsLabel)}</div><div class="muted" style="font-size:11px;margin-top:2px;">${esc(est.risk.hint)}</div>`;
 }
 
 function openDesktopDrawerForm(cfg) {
-  state.drawerTarget = { bookId: cfg.bookId, bookTitle: cfg.bookTitle, origRunAt: cfg.runAt || '', origEnabled: cfg.enabled !== false };
+  state.drawerTarget = { bookId: cfg.bookId, bookTitle: cfg.bookTitle, origRunAt: cfg.runAt || '', origEnabled: cfg.enabled !== false, totalWords: cfg.totalWords || 0, readWords: cfg.readWords || 0 };
   const root = document.getElementById('drawer-root');
   root.classList.remove('hidden');
-  const mins = [15, 30, 45, 60, 90, 120].map((v) => `<button type="button" class="pill ${cfg.minutes === v ? 'active' : ''}" onclick="pickDwVal('dw-min',${v},this)">${v}分</button>`).join('');
+  const mins = [15, 30, 45, 60, 90, 120].map((v) => `<button type="button" class="pill ${cfg.minutes === v ? 'active' : ''}" onclick="pickDwVal('dw-min',${v},this);refreshDwEstimate('wph')">${v}分</button>`).join('');
   const jits = [0, 3, 5, 10, 15].map((v) => `<button type="button" class="pill ${cfg.jitter === v ? 'active' : ''}" onclick="pickDwVal('dw-jitter',${v},this)">±${v}分</button>`).join('');
   const firstVal = cfg.editId ? 'manual' : 'immediate';
   const firstLbl = cfg.editId ? '手动触发' : '立即开刷';
   const runAtVal = cfg.runAt || (cfg.mode === 'once' ? defaultOnceRunAt() : '');
-  root.innerHTML = `<div class="drawer" onclick="event.stopPropagation()"><div class="row" style="margin-bottom:16px;"><div><strong style="font-size:17px;">${esc(cfg.bookTitle)}</strong><div class="muted">${cfg.editId ? '编辑阅读计划' : '创建阅读任务'}</div></div><button class="btn sm sec" onclick="closeDrawer()">关闭</button></div><div class="col" style="gap:12px;"><div class="muted">阅读时长（分钟）</div><div class="pill-grid">${mins}</div><input id="dw-min" type="number" class="input" value="${cfg.minutes}" min="1" max="600" /><div class="muted">执行方式</div><input id="dw-type" type="hidden" value="${cfg.mode}" /><div class="seg"><button type="button" class="${cfg.mode === firstVal ? 'active' : ''}" onclick="setDwMode('${firstVal}',this)">${firstLbl}</button><button type="button" class="${cfg.mode === 'daily' ? 'active' : ''}" onclick="setDwMode('daily',this)">每天定时</button><button type="button" class="${cfg.mode === 'once' ? 'active' : ''}" onclick="setDwMode('once',this)">单次定时</button></div><div id="dw-daily-box" class="${cfg.mode === 'daily' ? '' : 'hidden'}"><label class="muted">每日开刷时间</label><input id="dw-time" type="time" class="input" value="${esc(cfg.time)}" /></div><div id="dw-once-box" class="${cfg.mode === 'once' ? '' : 'hidden'}"><label class="muted">指定日期时间</label><input id="dw-runat" type="datetime-local" class="input" value="${esc(runAtVal)}" /></div><div class="muted">随机浮动延迟（分钟）</div><div class="pill-grid">${jits}</div><input id="dw-jitter" type="number" class="input" value="${cfg.jitter}" min="0" max="60" /><div class="row"><span class="muted">起始章节</span><button type="button" class="btn sm ghost" onclick="loadDwChapters('${esc(cfg.bookId)}',${cfg.chapterUid},true)">刷新目录</button></div><select id="dw-chap"><option value="${cfg.chapterUid}">正在加载章节目录...</option></select><button class="btn lg" style="margin-top:8px;" onclick="submitDwTask(${cfg.editId || 'null'},this)">${cfg.editId ? '保存修改' : (cfg.mode === 'immediate' ? '保存并立即开刷' : '保存计划')}</button></div></div>`;
+
+  root.innerHTML = `<div class="drawer" onclick="event.stopPropagation()">
+    <div class="row" style="margin-bottom:14px;">
+      <div><strong style="font-size:17px;">${esc(cfg.bookTitle)}</strong><div class="muted">${cfg.editId ? '编辑阅读计划 · v2.0 控速引擎' : '创建阅读任务 · v2.0 控速引擎'}</div></div>
+      <button class="btn sm sec" onclick="closeDrawer()">关闭</button>
+    </div>
+    <div class="col" style="gap:12px;">
+      <div class="speed-box">
+        <div class="row">
+          <strong style="font-size:13px;">字数与阅读速度双向推算</strong>
+          <button type="button" class="btn sm sec" onclick="analyzeBookDesktop('${esc(cfg.bookId)}',this)">实时分析字数</button>
+        </div>
+        <div class="form-grid-2">
+          <div><label class="muted">阅读速度（万字/小时）</label><input id="dw-wph" type="number" step="0.1" min="0.3" max="50" class="input num" value="${cfg.wordsPerHour}" oninput="refreshDwEstimate('wph')" /></div>
+          <div><label class="muted">目标读完天数（选填反推）</label><input id="dw-days" type="number" min="0" max="3650" class="input num" value="${cfg.targetFinishDays || ''}" placeholder="如 30 天" oninput="refreshDwEstimate('days')" /></div>
+        </div>
+        <input id="dw-wph-range" type="range" class="speed-range" min="0.3" max="50" step="0.1" value="${cfg.wordsPerHour}" oninput="document.getElementById('dw-wph').value=this.value;refreshDwEstimate('range')" />
+        <div id="dw-speed-summary"></div>
+      </div>
+
+      <div class="muted">单次阅读时长（分钟）</div>
+      <div class="pill-grid">${mins}</div>
+      <input id="dw-min" type="number" class="input num" value="${cfg.minutes}" min="1" max="600" oninput="refreshDwEstimate('wph')" />
+
+      <div class="muted">执行方式</div>
+      <input id="dw-type" type="hidden" value="${cfg.mode}" />
+      <div class="seg"><button type="button" class="${cfg.mode === firstVal ? 'active' : ''}" onclick="setDwMode('${firstVal}',this)">${firstLbl}</button><button type="button" class="${cfg.mode === 'daily' ? 'active' : ''}" onclick="setDwMode('daily',this)">每天定时</button><button type="button" class="${cfg.mode === 'once' ? 'active' : ''}" onclick="setDwMode('once',this)">单次定时</button></div>
+      <div id="dw-daily-box" class="${cfg.mode === 'daily' ? '' : 'hidden'}"><label class="muted">每日开刷时间</label><input id="dw-time" type="time" class="input" value="${esc(cfg.time)}" /></div>
+      <div id="dw-once-box" class="${cfg.mode === 'once' ? '' : 'hidden'}"><label class="muted">指定日期时间</label><input id="dw-runat" type="datetime-local" class="input" value="${esc(runAtVal)}" /></div>
+
+      <div class="muted">随机浮动延迟（分钟）</div>
+      <div class="pill-grid">${jits}</div>
+      <input id="dw-jitter" type="number" class="input num" value="${cfg.jitter}" min="0" max="60" />
+
+      <div class="form-grid-2">
+        <div>
+          <label class="muted">云端进度对齐</label>
+          <select id="dw-sync"><option value="cloud_latest" ${cfg.progressSyncMode==='cloud_latest'?'selected':''}>防回退取较新进度</option><option value="force_cloud" ${cfg.progressSyncMode==='force_cloud'?'selected':''}>强制跟随云端</option><option value="local_only" ${cfg.progressSyncMode==='local_only'?'selected':''}>仅按本地章节</option></select>
+        </div>
+        <div>
+          <label class="muted">读完 100% 动作</label>
+          <select id="dw-finish"><option value="mark_stop" ${cfg.onFinishAction==='mark_stop'?'selected':''}>标记读完并停刷</option><option value="next_queue" ${cfg.onFinishAction==='next_queue'?'selected':''}>自动切下一本书</option><option value="loop_restart" ${cfg.onFinishAction==='loop_restart'?'selected':''}>从头循环重读</option></select>
+        </div>
+      </div>
+
+      <label class="switch-row" style="cursor:pointer;"><span style="font-size:13px;font-weight:600;">纳入多书「智能配时」自动排程池</span><input id="dw-smart" type="checkbox" class="switch-input" ${cfg.inSmartPlan ? 'checked' : ''} /></label>
+      <div class="form-grid-2">
+        <div><label class="muted">智能配时权重 (1-100)</label><input id="dw-weight" type="number" class="input num" min="1" max="100" value="${cfg.weight}" /></div>
+        <div><label class="muted">顺序优先级 (越小越先)</label><input id="dw-prio" type="number" class="input num" min="1" max="9999" value="${cfg.priority}" /></div>
+      </div>
+
+      <div class="row"><span class="muted">起始章节</span><button type="button" class="btn sm ghost" onclick="loadDwChapters('${esc(cfg.bookId)}',${cfg.chapterUid},true)">刷新目录</button></div>
+      <select id="dw-chap"><option value="${cfg.chapterUid}">正在加载章节目录...</option></select>
+      <button class="btn lg" style="margin-top:8px;" onclick="submitDwTask(${cfg.editId || 'null'},this)">${cfg.editId ? '保存修改' : (cfg.mode === 'immediate' ? '保存并立即开刷' : '保存计划')}</button>
+    </div>
+  </div>`;
+  refreshDwEstimate('wph');
   loadDwChapters(cfg.bookId, cfg.chapterUid, false);
 }
 
@@ -120,16 +439,50 @@ async function submitDwTask(editId, btn) {
     if (!Number.isFinite(mins) || mins < 1 || mins > 600) throw new Error('阅读时长需在 1 ~ 600 分钟之间');
     const jitter = Number(document.getElementById('dw-jitter').value || 0);
     if (!Number.isFinite(jitter) || jitter < 0 || jitter > 60) throw new Error('随机浮动延迟需在 0 ~ 60 分钟之间');
+    const wph = Math.max(0.3, Math.min(50.0, Number(document.getElementById('dw-wph')?.value || 4.0)));
+    const targetDays = Math.max(0, Math.round(Number(document.getElementById('dw-days')?.value || 0)));
     const runAt = document.getElementById('dw-runat').value || '';
     if (stype === 'once') {
       if (!runAt) throw new Error('请选择单次执行时间');
       if (Date.parse(runAt) <= Date.now()) throw new Error('单次执行时间必须晚于当前时间');
     }
     const [hh, mm] = (document.getElementById('dw-time').value || '08:30').split(':');
-    const body = { target_minutes: Math.round(mins), schedule_type: stype === 'immediate' ? 'manual' : stype, cron_expr: `${Number(mm || 0)} ${Number(hh || 8)} * * *`, run_at: runAt, jitter_minutes: Math.round(jitter), current_chapter_uid: Number(document.getElementById('dw-chap').value || 0) };
+    const body = {
+      target_minutes: Math.round(mins),
+      schedule_type: stype === 'immediate' ? 'manual' : stype,
+      cron_expr: `${Number(mm || 0)} ${Number(hh || 8)} * * *`,
+      run_at: runAt,
+      jitter_minutes: Math.round(jitter),
+      current_chapter_uid: Number(document.getElementById('dw-chap').value || 0),
+      words_per_hour: wph,
+      target_finish_days: targetDays,
+      progress_sync_mode: document.getElementById('dw-sync')?.value || 'cloud_latest',
+      on_finish_action: document.getElementById('dw-finish')?.value || 'mark_stop',
+      auto_mark_finish: true,
+      in_smart_plan: Boolean(document.getElementById('dw-smart')?.checked),
+      weight: Math.max(1, Math.min(100, Math.round(Number(document.getElementById('dw-weight')?.value || 10)))),
+      priority: Math.max(1, Math.min(9999, Math.round(Number(document.getElementById('dw-prio')?.value || 100)))),
+    };
     if (editId && stype === 'once' && !origEnabled && runAt !== origRunAt) body.enabled = true;
-    if (editId) { await api(`/tasks/${editId}`, { method: 'PUT', body: JSON.stringify(body) }); closeDrawer(); showToast('计划已更新', 'ok'); await loadDesktopTasks(); }
-    else { body.book_id = bookId; body.book_title = bookTitle; const res = await api('/tasks', { method: 'POST', body: JSON.stringify(body) }); closeDrawer(); if (stype === 'immediate' && res.task?.id) { await api(`/tasks/${res.task.id}/start`, { method: 'POST' }); showToast('任务已启动', 'ok'); await switchTab('dashboard'); } else { showToast('计划已保存', 'ok'); await switchTab('tasks'); } }
+    if (editId) {
+      await api(`/tasks/${editId}`, { method: 'PUT', body: JSON.stringify(body) });
+      closeDrawer();
+      showToast('计划已更新', 'ok');
+      await loadDesktopTasks();
+    } else {
+      body.book_id = bookId;
+      body.book_title = bookTitle;
+      const res = await api('/tasks', { method: 'POST', body: JSON.stringify(body) });
+      closeDrawer();
+      if (stype === 'immediate' && res.task?.id) {
+        await api(`/tasks/${res.task.id}/start`, { method: 'POST' });
+        showToast('任务已启动', 'ok');
+        await switchTab('dashboard');
+      } else {
+        showToast('计划已保存', 'ok');
+        await switchTab('tasks');
+      }
+    }
   });
 }
 
@@ -164,6 +517,16 @@ document.getElementById('btn-panel-login').addEventListener('click', doDesktopLo
 document.getElementById('panel-pwd').addEventListener('keydown', (e) => { if (e.key === 'Enter') doDesktopLogin(); });
 document.querySelectorAll('.sb-item').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeModal(); } });
-setInterval(() => { if (state.token && state.tab === 'dashboard' && !document.getElementById('main-view').classList.contains('hidden')) loadDesktopDashboard().catch(() => {}); }, 5000);
-setInterval(() => { if (state.token && state.tab === 'dashboard' && state.dashboard?.running_tasks?.length) renderDesktopDashboard(); }, 1000);
+
+// Background sync fallback (30s when SSE live, 8s when disconnected)
+setInterval(() => {
+  if (!state.token || state.tab !== 'dashboard' || document.getElementById('main-view').classList.contains('hidden')) return;
+  if (state.sseConnected && Date.now() - state.dashFetchedAt < 28000) return;
+  loadDesktopDashboard().catch(() => {});
+}, 8000);
+// Surgical zero-flicker 1s live tick patching (never rebuilds innerHTML)
+setInterval(() => {
+  if (state.token && state.tab === 'dashboard' && state.dashboard?.running_tasks?.length) patchDesktopLiveTicks();
+}, 1000);
+applyTheme(getTheme());
 if (state.token) showMain(); else showLogin();

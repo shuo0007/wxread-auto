@@ -25,6 +25,14 @@ class TaskCreateReq(BaseModel):
     jitter_minutes: int = Field(default=5, ge=0, le=60)
     current_chapter_uid: int = 0
     enabled: bool = True
+    words_per_hour: float = Field(default=4.0, ge=0.3, le=50.0)
+    target_finish_days: int = Field(default=0, ge=0, le=3650)
+    progress_sync_mode: str = "cloud_latest"
+    on_finish_action: str = "mark_stop"
+    auto_mark_finish: bool = True
+    weight: int = Field(default=10, ge=1, le=100)
+    priority: int = Field(default=100, ge=1, le=9999)
+    in_smart_plan: bool = False
 
 
 class TaskUpdateReq(BaseModel):
@@ -36,10 +44,66 @@ class TaskUpdateReq(BaseModel):
     jitter_minutes: int | None = Field(default=None, ge=0, le=60)
     current_chapter_uid: int | None = None
     enabled: bool | None = None
+    words_per_hour: float | None = Field(default=None, ge=0.3, le=50.0)
+    target_finish_days: int | None = Field(default=None, ge=0, le=3650)
+    progress_sync_mode: str | None = None
+    on_finish_action: str | None = None
+    auto_mark_finish: bool | None = None
+    weight: int | None = Field(default=None, ge=1, le=100)
+    priority: int | None = Field(default=None, ge=1, le=9999)
+    in_smart_plan: bool | None = None
 
 
 class TaskBatchReq(BaseModel):
     enabled: bool
+
+
+class BookEstimateReq(BaseModel):
+    total_words: int | None = Field(default=None, ge=0)
+    read_words: int | None = Field(default=None, ge=0)
+    words_per_hour: float | None = Field(default=None, ge=0.3, le=50.0)
+    target_finish_days: int | None = Field(default=None, ge=1, le=3650)
+    daily_minutes: int | None = Field(default=None, ge=5, le=1440)
+    target_total_hours: float | None = Field(default=None, gt=0.0, le=20000.0)
+
+
+class TimeSlotSchema(BaseModel):
+    label: str = ""
+    start: str
+    end: str
+    enabled: bool = True
+
+
+class SmartPlanUpdateReq(BaseModel):
+    smart_plan_enabled: bool | None = None
+    smart_preset: str | None = None
+    apply_preset_slots: bool = False
+    smart_strategy: str | None = None
+    smart_daily_budget_minutes: int | None = Field(default=None, ge=15, le=1080)
+    smart_daily_hard_cap_minutes: int | None = Field(default=None, ge=0, le=1440)
+    smart_slice_min_minutes: int | None = Field(default=None, ge=10, le=120)
+    smart_slice_max_minutes: int | None = Field(default=None, ge=15, le=180)
+    smart_slots: list[TimeSlotSchema] | None = None
+    count_manual_reading_toward_goal: bool | None = None
+    auto_rebuild: bool = True
+
+
+class GuardUpdateReq(BaseModel):
+    guard_enabled: bool | None = None
+    guard_cooldown_minutes: int | None = Field(default=None, ge=2, le=60)
+    guard_auto_resume: bool | None = None
+    guard_dnd_slots: list[TimeSlotSchema] | None = None
+    count_manual_reading_toward_goal: bool | None = None
+
+
+class GuardMuteReq(BaseModel):
+    minutes: int = Field(default=60, ge=0, le=1440)
+    source: str = "manual"
+    book_title: str = ""
+
+
+class GuardResumeReq(BaseModel):
+    source: str = "manual"
 
 
 class SettingsUpdateReq(BaseModel):

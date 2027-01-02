@@ -1,6 +1,8 @@
+import time
 import httpx
 
 from .env_factory import BrowserEnvProfile
+from .telemetry import telemetry
 
 
 class WrpaClient:
@@ -41,8 +43,10 @@ class WrpaClient:
             "referrer": referer,
         }
         client = self._get_client()
+        t0 = time.perf_counter()
         resp = await client.post(f"{self.base_url}/sign", json=req_data)
         resp.raise_for_status()
+        telemetry.record_wrpa((time.perf_counter() - t0) * 1000.0)
         return resp.json()["header"]
 
     async def health(self) -> bool:
@@ -51,6 +55,15 @@ class WrpaClient:
             return r.status_code == 200 and bool(r.json().get("ok"))
         except Exception:
             return False
+
+    async def health_metrics(self) -> dict:
+        try:
+            r = await self._get_client().get(f"{self.base_url}/health", timeout=2.0)
+            if r.status_code == 200:
+                return r.json()
+        except Exception:
+            pass
+        return {"ok": False}
 
     async def warmup(self, profile: BrowserEnvProfile) -> bool:
         try:

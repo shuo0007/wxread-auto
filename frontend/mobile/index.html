@@ -3,9 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#f6f5f0" />
+  <meta name="theme-color" content="#f7f5f0" />
   <title>wxread-auto · 手机控制台</title>
-  <link rel="stylesheet" href="/static/mobile/styles.css?v=5" />
+  <script>
+    (function () {
+      var t = localStorage.getItem('wr_theme');
+      if (t !== 'dark' && t !== 'light') {
+        t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/shared/tokens.css?v=2" />
+  <link rel="stylesheet" href="/static/mobile/styles.css?v=6" />
 </head>
 <body>
   <div id="login-view" class="app-shell hidden">
@@ -23,17 +33,18 @@
   </div>
   <div id="main-view" class="app-shell hidden">
     <header class="topbar">
-      <div class="row" style="gap:10px;">
+      <div class="row" style="gap:8px;">
         <div class="brand-mini">书</div>
         <div>
           <div id="hdr-title" class="hdr-title">阅读看板</div>
-          <div id="hdr-sub" class="hdr-sub">wxread-auto</div>
+          <div id="hdr-sub" class="hdr-sub">wxread-auto v2.0</div>
         </div>
       </div>
-      <div class="row" style="gap:6px;">
-        <span id="wrpa-pill" class="status-pill"><span class="dot"></span><span>检测中</span></span>
-        <a id="link-desktop-ui" class="btn sm sec" href="/desktop">电脑版</a>
-        <button id="btn-open-qr" class="btn sm">扫码</button>
+      <div class="row" style="gap:4px;flex-shrink:0;">
+        <button id="btn-guard-mute" class="mute-pill" style="padding:4px 7px;font-size:11px;gap:4px;" onclick="toggleGuardMuteMobile(this)"><span class="dot"></span><span id="guard-mute-label">看书</span></button>
+        <button class="theme-btn" style="padding:4px 7px;font-size:11px;" onclick="toggleTheme()"><span data-theme-label>深色</span></button>
+        <a id="link-desktop-ui" class="btn sm sec" style="padding:5px 7px;font-size:11px;" href="/desktop">电脑</a>
+        <button id="btn-open-qr" class="btn sm" style="padding:5px 8px;font-size:11px;">扫码</button>
       </div>
     </header>
     <main>
@@ -51,10 +62,10 @@
   </nav>
   <div id="toast-root" class="toast-wrap"></div>
   <div id="modal-root" class="modal-mask hidden"></div>
-  <script src="/static/shared/status_i18n.js?v=5"></script>
-  <script src="/static/shared/api_client.js?v=5"></script>
-  <script src="/static/mobile/ui_views.js?v=5"></script>
-  <script src="/static/mobile/ui_modals.js?v=5"></script>
-  <script src="/static/mobile/app.js?v=5"></script>
+  <script src="/static/shared/status_i18n.js?v=2"></script>
+  <script src="/static/shared/api_client.js?v=2"></script>
+  <script src="/static/mobile/ui_views.js?v=6"></script>
+  <script src="/static/mobile/ui_modals.js?v=6"></script>
+  <script src="/static/mobile/app.js?v=6"></script>
 </body>
 </html>

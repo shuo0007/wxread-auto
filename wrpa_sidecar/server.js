@@ -1,10 +1,15 @@
 const http = require('http');
+const { performance } = require('perf_hooks');
 const { createVmEnvRuntime } = require('./vm_env_builder');
 
 const PORT = Number(process.env.WRPA_PORT ?? 28765);
 const HOST = process.env.WRPA_HOST || '127.0.0.1';
 const runtimes = new Map();
 const pending = new Map();
+const startedAt = Date.now();
+let signCount = 0;
+let totalSignMs = 0;
+let lastSignMs = 0;
 
 async function getRuntime(envProfile) {
   const key = `${envProfile.profileId || 'default'}::${envProfile.userAgent || ''}`;
@@ -25,7 +30,15 @@ async function getRuntime(envProfile) {
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, runtimes: runtimes.size }));
+    return res.end(JSON.stringify({
+      ok: true,
+      runtimes: runtimes.size,
+      signCount,
+      avgSignMs: signCount > 0 ? Number((totalSignMs / signCount).toFixed(2)) : 0,
+      lastSignMs: Number(lastSignMs.toFixed(2)),
+      rssMb: Math.round(process.memoryUsage().rss / 1048576),
+      uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+    }));
   }
   if (req.method === 'POST' && req.url === '/warmup') {
     let raw = '';
@@ -53,6 +66,7 @@ const server = http.createServer((req, res) => {
     try {
       const body = JSON.parse(raw || '{}');
       const envProfile = body.envProfile || {};
+      const t0 = performance.now();
       const rt = await getRuntime(envProfile);
       const header = await rt.sign({
         payload: body.payload || {},
@@ -60,6 +74,10 @@ const server = http.createServer((req, res) => {
         pageUrl: body.pageUrl || 'https://weread.qq.com/web/shelf',
         referrer: body.referrer || 'https://weread.qq.com/',
       });
+      const dt = performance.now() - t0;
+      signCount += 1;
+      totalSignMs += dt;
+      lastSignMs = dt;
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ header }));
     } catch (err) {
