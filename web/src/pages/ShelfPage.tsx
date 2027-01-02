@@ -1,0 +1,261 @@
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowsClockwise, MagnifyingGlass, Play, SlidersHorizontal, X } from '@phosphor-icons/react';
+import type { BookItem } from '../types/api';
+import { api } from '../lib/api';
+import { coverColor, fmtWords } from '../lib/format';
+import { queryKeys } from '../lib/queryClient';
+import { useToast } from '../lib/toast';
+import { ListSkeleton } from '../components/Skeletons';
+
+interface ShelfPageProps {
+  books: BookItem[];
+  loading: boolean;
+  onQuickStart: (book: BookItem) => void;
+  onConfigure: (book: BookItem) => void;
+}
+
+export default function ShelfPage({ books, loading, onQuickStart, onConfigure }: ShelfPageProps) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const parentRef = useRef<HTMLDivElement>(null);
+
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const [archive, setArchive] = useState('全部');
+  const [sortBy, setSortBy] = useState<'recent' | 'progress' | 'words' | 'title'>('recent');
+  const [syncing, setSyncing] = useState(false);
+  const [startingId, setStartingId] = useState<string | null>(null);
+
+  const groups = useMemo(() => {
+    const counts: Record<string, number> = { 全部: books.length };
+    books.forEach((b) => {
+      (b.archives || []).forEach((g) => {
+        if (g) counts[g] = (counts[g] || 0) + 1;
+      });
+    });
+    return Object.entries(counts);
+  }, [books]);
+
+  const filtered = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    let list = books.filter((b) => {
+      if (archive !== '全部' && !(b.archives || []).includes(archive)) return false;
+      if (!q) return true;
+      return b.title.toLowerCase().includes(q) || (b.author || '').toLowerCase().includes(q);
+    });
+    if (sortBy === 'progress') {
+      list = list.slice().sort((a, b) => Number(b.progress_pct ?? b.progress ?? 0) - Number(a.progress_pct ?? a.progress ?? 0));
+    } else if (sortBy === 'words') {
+      list = list.slice().sort((a, b) => Number(b.total_words || 0) - Number(a.total_words || 0));
+    } else if (sortBy === 'title') {
+      list = list.slice().sort((a, b) => a.title.localeCompare(b.title, 'zh'));
+    }
+    return list;
+  }, [books, deferredQuery, archive, sortBy]);
+
+  const rowVirtualizer = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 92,
+    overscan: 8,
+  });
+
+  const handleSync = async () => {
+    setSyncing(true);
+    try {
+      const nextBooks = await api.syncShelf();
+      qc.setQueryData(queryKeys.books, nextBooks);
+      qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      toast.show(`书架同步完成，共 ${nextBooks.length} 本`, 'ok');
+    } catch (err) {
+      toast.show((err as Error).message || '同步失败', 'error');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleQuickStartClick = async (b: BookItem) => {
+    setStartingId(b.book_id);
+    try {
+      await onQuickStart(b);
+    } finally {
+      setStartingId(null);
+    }
+  };
+
+  return (
+    <div className="mx-auto flex max-w-[960px] flex-col gap-3.5">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[200px] flex-1">
+          <MagnifyingGlass
+            size={15}
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
+            style={{ color: 'var(--ink-tertiary)' }}
+          />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索书名或作者..."
+            className="ctrl-input pr-8 pl-8"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-1"
+              style={{ color: 'var(--ink-tertiary)' }}
+              aria-label="清空搜索"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          className="ctrl-input w-auto min-w-[110px]"
+          aria-label="排序方式"
+        >
+          <option value="recent">最近同步</option>
+          <option value="progress">阅读进度</option>
+          <option value="words">全书字数</option>
+          <option value="title">书名排序</option>
+        </select>
+        <button
+          type="button"
+          disabled={syncing}
+          onClick={handleSync}
+          className="ctrl-btn ctrl-btn-primary h-[36px] px-3.5"
+        >
+          <ArrowsClockwise size={14} className={syncing ? 'animate-spin' : ''} />
+          {syncing ? '同步中' : '同步书架'}
+        </button>
+      </div>
+
+      {/* Horizontal WeRead archive filter chips */}
+      {groups.length > 1 && (
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+          {groups.map(([name, count]) => {
+            const active = archive === name;
+            return (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setArchive(name)}
+                className="shrink-0 cursor-pointer rounded-full border px-3 py-1 text-[12px] font-medium transition-colors"
+                style={{
+                  backgroundColor: active ? 'var(--ink-primary)' : 'var(--bg-surface)',
+                  color: active ? 'var(--bg-canvas)' : 'var(--ink-secondary)',
+                  borderColor: active ? 'var(--ink-primary)' : 'var(--border-hairline)',
+                }}
+              >
+                {name} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Virtualized book list */}
+      {loading && books.length === 0 ? (
+        <ListSkeleton rows={6} />
+      ) : filtered.length === 0 ? (
+        <div className="surface px-5 py-12 text-center">
+          <p className="m-0 text-[13.5px]" style={{ color: 'var(--ink-secondary)' }}>
+            {books.length ? '没有匹配当前筛选条件的书籍' : '书架暂无缓存书籍，请点击同步书架'}
+          </p>
+        </div>
+      ) : (
+        <div
+          ref={parentRef}
+          className="surface overflow-y-auto"
+          style={{ maxHeight: 'calc(100dvh - 230px)', minHeight: 320 }}
+        >
+          <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
+            {rowVirtualizer.getVirtualItems().map((vRow) => {
+              const b = filtered[vRow.index];
+              const pr = Math.max(0, Math.min(100, Number(b.progress_pct ?? b.progress ?? 0)));
+              const busy = startingId === b.book_id;
+              return (
+                <div
+                  key={b.book_id}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: `${vRow.size}px`,
+                    transform: `translateY(${vRow.start}px)`,
+                    borderBottom: vRow.index === filtered.length - 1 ? 'none' : '1px solid var(--border-hairline)',
+                  }}
+                  className="flex items-center gap-3.5 px-4"
+                >
+                  {/* Cover */}
+                  <div
+                    className="relative h-[64px] w-[46px] shrink-0 overflow-hidden rounded-md"
+                    style={{ backgroundColor: coverColor(b.book_id) }}
+                  >
+                    <span className="absolute inset-0 flex items-center justify-center text-[15px] font-semibold text-white">
+                      {(b.title || '书').slice(0, 1)}
+                    </span>
+                    {b.cover_url && (
+                      <img
+                        src={b.cover_url}
+                        alt={b.title}
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="relative z-[2] h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+
+                  {/* Info */}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[14px] font-semibold">{b.title}</div>
+                    <div className="font-mono-num mt-0.5 truncate text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
+                      {b.author || '未知作者'} · {fmtWords(b.total_words)}
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <div className="gpu-progress-track max-w-[160px]">
+                        <div className="gpu-progress-fill" style={{ transform: `scaleX(${(pr / 100).toFixed(3)})` }} />
+                      </div>
+                      <span className="font-mono-num text-[11px]" style={{ color: 'var(--ink-tertiary)' }}>
+                        {pr.toFixed(0)}%
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleQuickStartClick(b)}
+                      className="ctrl-btn ctrl-btn-primary h-8 px-3 text-[12px]"
+                    >
+                      <Play size={12} weight="fill" />
+                      {busy ? '启动中' : '直接开刷'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onConfigure(b)}
+                      className="ctrl-btn ctrl-btn-secondary h-8 px-2.5 text-[12px]"
+                    >
+                      <SlidersHorizontal size={13} />
+                      <span className="hidden sm:inline">精细配置</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

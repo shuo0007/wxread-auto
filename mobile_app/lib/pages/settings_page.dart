@@ -45,6 +45,12 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final okCol = isDark ? AppColors.darkOk : AppColors.lightOk;
+    final warnCol = isDark ? AppColors.darkWarn : AppColors.lightWarn;
+    final dangerCol = isDark ? AppColors.darkDanger : AppColors.lightDanger;
+
     final p = widget.store.permStatus;
     final t = widget.store.telemetry;
     final wrpa = (t['wrpa'] as Map<String, dynamic>?) ?? const {};
@@ -57,9 +63,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
         await widget.store.refreshTelemetryAndSettings();
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
-          // 1. Permissions & Background Keep-Alive Card
+          // 1. Background Permissions & Boot Keep-Alive
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -69,25 +75,31 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   Row(
                     children: [
                       const Expanded(
-                        child: Text('后台权限与防杀保活', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        child: Text('后台权限与防杀保活', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
                       ),
-                      Chip(
-                        label: Text(
-                          p.allGranted ? '已全部就绪' : '已授权 ${p.grantedCount}/3',
-                          style: const TextStyle(fontSize: 11),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          color: (p.allGranted ? okCol : warnCol).withValues(alpha: 0.12),
                         ),
-                        visualDensity: VisualDensity.compact,
+                        child: Text(
+                          p.allGranted ? '全部就绪' : '已授权 ${p.grantedCount}/3',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.allGranted ? okCol : warnCol),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    '授权后打开微信读书即自动暂停挂机、退出后自动恢复；支持在系统下拉控制中心添加「自动刷读」快捷开关。',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  Text(
+                    '授权后打开微信读书即自动暂停挂机、退出后自动恢复；支持在下拉控制中心添加「自动刷读」快捷开关。',
+                    style: TextStyle(fontSize: 12, color: muted),
                   ),
                   const SizedBox(height: 8),
                   _permRow(
                     granted: p.notification,
+                    okCol: okCol,
+                    warnCol: warnCol,
                     title: '状态栏提醒权限',
                     onTap: () async {
                       await NativeGuardBridge.requestNotificationPermission();
@@ -96,6 +108,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   ),
                   _permRow(
                     granted: p.batteryIgnored,
+                    okCol: okCol,
+                    warnCol: warnCol,
                     title: '后台无限制运行（电池白名单）',
                     onTap: () async {
                       await NativeGuardBridge.requestIgnoreBatteryOptimizations();
@@ -103,6 +117,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   ),
                   _permRow(
                     granted: p.usageAccess,
+                    okCol: okCol,
+                    warnCol: warnCol,
                     title: '微信读书前台识别权限',
                     onTap: () async {
                       await NativeGuardBridge.openUsageSettings();
@@ -112,7 +128,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
-                      child: FilledButton.tonal(
+                      child: FilledButton(
                         onPressed: _openOnboarding,
                         child: const Text('一键补齐权限（依次点允许）'),
                       ),
@@ -121,10 +137,10 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   const Divider(height: 22),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('开启手机阅读自动检测服务', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    title: const Text('开启手机阅读自动检测服务', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5)),
                     subtitle: Text(
                       p.guardRunning ? '后台运行中 · 正在检测微信读书前台状态' : '已关闭',
-                      style: const TextStyle(fontSize: 12),
+                      style: TextStyle(fontSize: 12, color: muted),
                     ),
                     value: p.guardRunning,
                     onChanged: (v) async {
@@ -139,8 +155,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('开机自动恢复后台守护', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                    subtitle: const Text('手机重启或更新应用后自动重新启动检测服务', style: TextStyle(fontSize: 12)),
+                    title: const Text('开机自动恢复后台守护', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5)),
+                    subtitle: Text('手机重启或更新应用后自动重新启动检测服务', style: TextStyle(fontSize: 12, color: muted)),
                     value: p.autoStartEnabled,
                     onChanged: (v) async {
                       HapticFeedback.selectionClick();
@@ -152,20 +168,20 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
             ),
           ),
 
-          // 2. Theme & Appearance
+          // 2. Theme
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('外观主题', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  const Text('外观主题', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                   const SizedBox(height: 10),
                   SegmentedButton<ThemeMode>(
                     segments: const [
                       ButtonSegment(value: ThemeMode.system, label: Text('跟随系统')),
-                      ButtonSegment(value: ThemeMode.light, label: Text('宣纸浅色')),
-                      ButtonSegment(value: ThemeMode.dark, label: Text('曜石深色')),
+                      ButtonSegment(value: ThemeMode.light, label: Text('浅色模式')),
+                      ButtonSegment(value: ThemeMode.dark, label: Text('深色模式')),
                     ],
                     selected: {widget.store.themeMode},
                     onSelectionChanged: (s) {
@@ -178,24 +194,24 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
             ),
           ),
 
-          // 3. Server Info & Logout
+          // 3. Server Info
           Card(
             child: ListTile(
-              title: const Text('当前连接服务器', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(widget.store.api.cleanBase),
+              title: const Text('当前连接服务器', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text(widget.store.api.cleanBase, style: tabularText.copyWith(fontSize: 12, color: muted)),
               trailing: TextButton(
                 onPressed: widget.store.logout,
-                child: const Text('退出登录', style: TextStyle(color: AppColors.lightDanger)),
+                child: Text('退出登录', style: TextStyle(color: dangerCol)),
               ),
             ),
           ),
 
-          // 4. Collapsed Advanced Diagnostics (WRPA/SQLite/Cache/SSE tucked away)
+          // 4. Collapsed Advanced Diagnostics
           Card(
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
-              title: const Text('运行诊断（高级）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              subtitle: const Text('云端签名耗时、数据库延迟与实时连接状态', style: TextStyle(fontSize: 11.5, color: Colors.grey)),
+              title: const Text('运行诊断（高级）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+              subtitle: Text('签名耗时、数据库延迟与实时连接状态', style: TextStyle(fontSize: 11.5, color: muted)),
               childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
               children: [
                 Align(
@@ -204,10 +220,10 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     spacing: 10,
                     runSpacing: 8,
                     children: [
-                      _metricChip('签名耗时 P95', '${((wrpa['p95_ms'] as num?) ?? 0).toStringAsFixed(1)} ms'),
-                      _metricChip('存储延迟 P95', '${((db['p95_ms'] as num?) ?? 0).toStringAsFixed(2)} ms'),
-                      _metricChip('章节缓存命中', '${((cache['hit_rate_pct'] as num?) ?? 0).toStringAsFixed(0)}%'),
-                      _metricChip('实时订阅连接', '${t['sse_subscribers'] ?? 0}'),
+                      _metricChip(context, '签名耗时 P95', '${((wrpa['p95_ms'] as num?) ?? 0).toStringAsFixed(1)} ms', muted),
+                      _metricChip(context, '存储延迟 P95', '${((db['p95_ms'] as num?) ?? 0).toStringAsFixed(2)} ms', muted),
+                      _metricChip(context, '章节缓存命中', '${((cache['hit_rate_pct'] as num?) ?? 0).toStringAsFixed(0)}%', muted),
+                      _metricChip(context, '实时订阅连接', '${t['sse_subscribers'] ?? 0}', muted),
                     ],
                   ),
                 ),
@@ -221,6 +237,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
 
   Widget _permRow({
     required bool granted,
+    required Color okCol,
+    required Color warnCol,
     required String title,
     required VoidCallback onTap,
   }) {
@@ -229,31 +247,31 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       contentPadding: EdgeInsets.zero,
       leading: Icon(
         granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-        size: 20,
-        color: granted ? AppColors.lightOk : AppColors.lightWarn,
+        size: 19,
+        color: granted ? okCol : warnCol,
       ),
-      title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+      title: Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
       trailing: granted
-          ? const Text('已允许', style: TextStyle(color: AppColors.lightOk, fontSize: 12, fontWeight: FontWeight.w600))
+          ? Text('已允许', style: TextStyle(color: okCol, fontSize: 12, fontWeight: FontWeight.w600))
           : OutlinedButton(
               style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
               onPressed: onTap,
-              child: const Text('去允许'),
+              child: const Text('去允许', style: TextStyle(fontSize: 12)),
             ),
     );
   }
 
-  Widget _metricChip(String label, String val) => Container(
+  Widget _metricChip(BuildContext context, String label, String val, Color muted) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(8),
+          color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkSoft : AppColors.lightSoft,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            Text(val, style: tabularText.copyWith(fontSize: 14, fontWeight: FontWeight.w700)),
+            Text(label, style: TextStyle(fontSize: 11, color: muted)),
+            Text(val, style: tabularText.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600)),
           ],
         ),
       );

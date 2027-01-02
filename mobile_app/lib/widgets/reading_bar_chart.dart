@@ -10,20 +10,26 @@ class ReadingBarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final accent = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
+    final barIdle = isDark ? const Color(0xFF27272A) : const Color(0xFFE4E4E7);
+
     if (points.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Text('暂无近 7 日统计数据', style: TextStyle(color: Colors.grey, fontSize: 13)),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Text('暂无近 7 日统计数据', style: TextStyle(color: muted, fontSize: 13)),
       );
     }
     final maxSec = points.fold<int>(60, (acc, p) => math.max(acc, p.seconds));
-    final primary = Theme.of(context).colorScheme.primary;
     return SizedBox(
-      height: 136,
+      height: 128,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
-        children: points.map((p) {
-          final h = math.max(6.0, (p.seconds / maxSec) * 86.0);
+        children: points.asMap().entries.map((entry) {
+          final isLast = entry.key == points.length - 1;
+          final p = entry.value;
+          final h = math.max(5.0, (p.seconds / maxSec) * 78.0);
           final mins = (p.seconds / 60).round();
           return Expanded(
             child: Column(
@@ -31,24 +37,28 @@ class ReadingBarChart extends StatelessWidget {
               children: [
                 Text(
                   mins > 0 ? '${mins}m' : '0',
-                  style: tabularText.copyWith(fontSize: 10, color: Colors.grey),
+                  style: tabularText.copyWith(fontSize: 10, color: muted),
                 ),
                 const SizedBox(height: 4),
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 280),
-                  width: 22,
+                  curve: Curves.easeOutCubic,
+                  width: 20,
                   height: h,
                   decoration: BoxDecoration(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(6), bottom: Radius.circular(3)),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [primary, primary.withValues(alpha: 0.55)],
-                    ),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(5), bottom: Radius.circular(2)),
+                    color: isLast ? accent : barIdle,
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(p.label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                Text(
+                  p.label,
+                  style: tabularText.copyWith(
+                    fontSize: 10.5,
+                    fontWeight: isLast ? FontWeight.w600 : FontWeight.w400,
+                    color: isLast ? (isDark ? AppColors.darkInk : AppColors.lightInk) : muted,
+                  ),
+                ),
               ],
             ),
           );

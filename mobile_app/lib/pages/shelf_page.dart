@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/theme.dart';
@@ -19,6 +20,20 @@ class _ShelfPageState extends State<ShelfPage> {
   String _selectedArchive = '';
   bool _syncing = false;
   String? _startingBookId;
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 120), () {
+      if (mounted) setState(() => _query = v);
+    });
+  }
 
   Future<void> _sync() async {
     HapticFeedback.lightImpact();
@@ -45,9 +60,7 @@ class _ShelfPageState extends State<ShelfPage> {
     try {
       await widget.store.quickStartBook(b);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已开始挂机《${b.title}》')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已开始挂机《${b.title}》')));
       }
     } catch (e) {
       if (mounted) {
@@ -77,15 +90,16 @@ class _ShelfPageState extends State<ShelfPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final allBooks = widget.store.books;
-    // Build archive counts
+
     final archiveCounts = <String, int>{};
     for (final b in allBooks) {
       for (final a in b.archives) {
         final name = a.trim();
-        if (name.isNotEmpty) {
-          archiveCounts[name] = (archiveCounts[name] ?? 0) + 1;
-        }
+        if (name.isNotEmpty) archiveCounts[name] = (archiveCounts[name] ?? 0) + 1;
       }
     }
     final archiveEntries = archiveCounts.entries.toList()
@@ -93,9 +107,7 @@ class _ShelfPageState extends State<ShelfPage> {
 
     final q = _query.trim().toLowerCase();
     final filtered = allBooks.where((b) {
-      if (_selectedArchive.isNotEmpty && !b.archives.contains(_selectedArchive)) {
-        return false;
-      }
+      if (_selectedArchive.isNotEmpty && !b.archives.contains(_selectedArchive)) return false;
       if (q.isEmpty) return true;
       return b.title.toLowerCase().contains(q) || b.author.toLowerCase().contains(q);
     }).toList();
@@ -103,17 +115,17 @@ class _ShelfPageState extends State<ShelfPage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
           child: Row(
             children: [
               Expanded(
                 child: TextField(
                   decoration: const InputDecoration(
                     hintText: '搜索书名或作者...',
-                    prefixIcon: Icon(Icons.search, size: 20),
+                    prefixIcon: Icon(Icons.search, size: 19),
                     isDense: true,
                   ),
-                  onChanged: (v) => setState(() => _query = v),
+                  onChanged: _onQueryChanged,
                 ),
               ),
               const SizedBox(width: 8),
@@ -126,13 +138,13 @@ class _ShelfPageState extends State<ShelfPage> {
         ),
         if (archiveEntries.isNotEmpty)
           SizedBox(
-            height: 44,
+            height: 42,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(
                     label: Text('全部 (${allBooks.length})', style: const TextStyle(fontSize: 12)),
                     selected: _selectedArchive.isEmpty,
@@ -143,7 +155,7 @@ class _ShelfPageState extends State<ShelfPage> {
                   ),
                 ),
                 ...archiveEntries.map((e) => Padding(
-                      padding: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.only(right: 6),
                       child: ChoiceChip(
                         label: Text('${e.key} (${e.value})', style: const TextStyle(fontSize: 12)),
                         selected: _selectedArchive == e.key,
@@ -161,27 +173,28 @@ class _ShelfPageState extends State<ShelfPage> {
             onRefresh: widget.store.refreshBooks,
             child: filtered.isEmpty
                 ? ListView(
-                    children: const [
-                      SizedBox(height: 80),
-                      Center(child: Text('书架暂无匹配书籍，请点击「同步书架」', style: TextStyle(color: Colors.grey))),
+                    children: [
+                      const SizedBox(height: 80),
+                      Center(child: Text('书架暂无匹配书籍，请点击「同步书架」', style: TextStyle(color: muted))),
                     ],
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
                     itemCount: filtered.length,
+                    separatorBuilder: (_, __) => Divider(height: 1, color: borderCol),
                     itemBuilder: (_, idx) {
                       final b = filtered[idx];
                       final isStarting = _startingBookId == b.bookId;
-                      return Card(
+                      return RepaintBoundary(
                         child: Padding(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
                           child: Row(
                             children: [
                               ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(6),
                                 child: SizedBox(
-                                  width: 52,
-                                  height: 74,
+                                  width: 48,
+                                  height: 68,
                                   child: b.coverUrl.isNotEmpty
                                       ? Image.network(b.coverUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _fallbackCover(b.title))
                                       : _fallbackCover(b.title),
@@ -194,31 +207,42 @@ class _ShelfPageState extends State<ShelfPage> {
                                   children: [
                                     Text(
                                       b.title,
-                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      '${b.author.isNotEmpty ? b.author : '未知作者'} · ${fmtWords(b.totalWords)} · ${b.progressPct.toStringAsFixed(0)}%',
-                                      style: tabularText.copyWith(fontSize: 12, color: Colors.grey),
+                                      '${b.author.isNotEmpty ? b.author : '未知作者'} · ${fmtWords(b.totalWords)}',
+                                      style: tabularText.copyWith(fontSize: 12, color: muted),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 6),
-                                    LinearProgressIndicator(
-                                      value: (b.progressPct / 100.0).clamp(0.0, 1.0),
-                                      minHeight: 5,
-                                      borderRadius: BorderRadius.circular(999),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(999),
+                                            child: LinearProgressIndicator(
+                                              value: (b.progressPct / 100.0).clamp(0.0, 1.0),
+                                              minHeight: 4,
+                                              backgroundColor: isDark ? AppColors.darkSoft : AppColors.lightSoft,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text('${b.progressPct.toStringAsFixed(0)}%', style: tabularText.copyWith(fontSize: 11, color: muted)),
+                                      ],
                                     ),
                                     const SizedBox(height: 8),
                                     Row(
                                       children: [
                                         Expanded(
-                                          child: FilledButton.tonal(
+                                          child: FilledButton(
                                             style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
                                             onPressed: isStarting ? null : () => _quickStart(b),
-                                            child: Text(isStarting ? '启动中...' : '直接开刷'),
+                                            child: Text(isStarting ? '启动中...' : '直接开刷', style: const TextStyle(fontSize: 12)),
                                           ),
                                         ),
                                         const SizedBox(width: 8),
@@ -226,7 +250,7 @@ class _ShelfPageState extends State<ShelfPage> {
                                           child: OutlinedButton(
                                             style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
                                             onPressed: () => _openBookSheet(b),
-                                            child: const Text('精细配置'),
+                                            child: const Text('精细配置', style: TextStyle(fontSize: 12)),
                                           ),
                                         ),
                                       ],
@@ -251,7 +275,7 @@ class _ShelfPageState extends State<ShelfPage> {
         alignment: Alignment.center,
         child: Text(
           title.isNotEmpty ? title.substring(0, 1) : '书',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18),
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16),
         ),
       );
 }

@@ -1,11 +1,17 @@
-FROM node:20-bookworm-slim AS node-runtime
+FROM node:20-bookworm-slim AS frontend-builder
+
+WORKDIR /build/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web ./
+RUN npm run build
 
 FROM python:3.12-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=frontend-builder /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 COPY backend/requirements.txt /app/backend/requirements.txt
@@ -13,6 +19,7 @@ RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
 COPY backend /app/backend
 COPY frontend /app/frontend
+COPY --from=frontend-builder /build/frontend/dist /app/frontend/dist
 COPY wrpa_sidecar /app/wrpa_sidecar
 
 ENV PYTHONUNBUFFERED=1 \

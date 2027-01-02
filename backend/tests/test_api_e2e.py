@@ -12,10 +12,18 @@ def test_panel_api_e2e_flow(tmp_path, monkeypatch):
         r_m = m_client.get("/")
         r_d = d_client.get("/")
         assert r_m.status_code == 200 and "移动端管理面板" in r_m.text
+        assert r_m.headers.get("cache-control") == "no-cache"
         assert r_d.status_code == 200 and "桌面端控制台" in r_d.text
         assert m_client.get("/desktop").status_code == 200 and "桌面端控制台" in m_client.get("/desktop").text
         assert d_client.get("/mobile").status_code == 200 and "移动端管理面板" in d_client.get("/mobile").text
         assert m_client.get("/api/health").json()["ok"] is True
+
+        import re
+        m_asset = re.search(r'src="(/assets/[^"]+\.js)"', r_m.text)
+        if m_asset:
+            r_js = m_client.get(m_asset.group(1))
+            assert r_js.status_code == 200
+            assert "immutable" in (r_js.headers.get("cache-control") or "")
 
         r_login = m_client.post("/api/panel/login", json={"password": settings.panel_password})
         assert r_login.status_code == 200

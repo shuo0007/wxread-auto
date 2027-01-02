@@ -6,6 +6,7 @@ data/
 tmp/
 .env
 node_modules/
+frontend/dist/
 *.db
 *.db-wal
 *.db-shm

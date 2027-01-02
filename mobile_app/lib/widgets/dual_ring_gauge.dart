@@ -11,20 +11,28 @@ class DualRingGauge extends StatelessWidget {
     super.key,
     required this.outerProgress,
     required this.innerProgress,
-    this.size = 94,
+    this.size = 86,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final inkColor = isDark ? AppColors.darkInk : AppColors.lightInk;
+    final mutedColor = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final trackColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final outerColor = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
+    final innerColor = isDark ? AppColors.darkTeal : AppColors.lightTeal;
+
     final targetOuter = outerProgress.clamp(0.0, 1.0);
     final targetInner = innerProgress.clamp(0.0, 1.0);
+
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0.0, end: targetOuter),
-      duration: const Duration(milliseconds: 680),
+      duration: const Duration(milliseconds: 520),
       curve: Curves.easeOutCubic,
       builder: (context, animOuter, _) => TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.0, end: targetInner),
-        duration: const Duration(milliseconds: 760),
+        duration: const Duration(milliseconds: 600),
         curve: Curves.easeOutCubic,
         builder: (context, animInner, _) {
           final pct = (animOuter * 100).round();
@@ -36,7 +44,13 @@ class DualRingGauge extends StatelessWidget {
               children: [
                 CustomPaint(
                   size: Size.square(size),
-                  painter: _DualRingPainter(outer: animOuter, inner: animInner),
+                  painter: _DualRingPainter(
+                    outer: animOuter,
+                    inner: animInner,
+                    trackColor: trackColor,
+                    outerColor: outerColor,
+                    innerColor: innerColor,
+                  ),
                 ),
                 Column(
                   mainAxisSize: MainAxisSize.min,
@@ -44,17 +58,14 @@ class DualRingGauge extends StatelessWidget {
                     Text(
                       '$pct%',
                       style: tabularText.copyWith(
-                        color: Colors.white,
-                        fontSize: 17,
+                        color: inkColor,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       '目标',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 10,
-                      ),
+                      style: TextStyle(color: mutedColor, fontSize: 10),
                     ),
                   ],
                 ),
@@ -70,32 +81,41 @@ class DualRingGauge extends StatelessWidget {
 class _DualRingPainter extends CustomPainter {
   final double outer;
   final double inner;
+  final Color trackColor;
+  final Color outerColor;
+  final Color innerColor;
 
-  const _DualRingPainter({required this.outer, required this.inner});
+  const _DualRingPainter({
+    required this.outer,
+    required this.inner,
+    required this.trackColor,
+    required this.outerColor,
+    required this.innerColor,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final outerR = size.width / 2 - 6;
-    final innerR = outerR - 11;
+    final outerR = size.width / 2 - 5.5;
+    final innerR = outerR - 10;
     final trackPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..color = Colors.white.withValues(alpha: 0.16)
+      ..color = trackColor
       ..strokeCap = StrokeCap.round;
 
-    canvas.drawCircle(center, outerR, trackPaint..strokeWidth = 6.5);
-    canvas.drawCircle(center, innerR, trackPaint..strokeWidth = 5.0);
+    canvas.drawCircle(center, outerR, trackPaint..strokeWidth = 5.5);
+    canvas.drawCircle(center, innerR, trackPaint..strokeWidth = 4.5);
 
     final outerPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..color = const Color(0xFF60A5FA)
-      ..strokeWidth = 6.5
+      ..color = outerColor
+      ..strokeWidth = 5.5
       ..strokeCap = StrokeCap.round;
 
     final innerPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..color = const Color(0xFF2DD4BF)
-      ..strokeWidth = 5.0
+      ..color = innerColor
+      ..strokeWidth = 4.5
       ..strokeCap = StrokeCap.round;
 
     if (outer > 0) {
@@ -120,5 +140,8 @@ class _DualRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DualRingPainter oldDelegate) =>
-      oldDelegate.outer != outer || oldDelegate.inner != inner;
+      oldDelegate.outer != outer ||
+      oldDelegate.inner != inner ||
+      oldDelegate.trackColor != trackColor ||
+      oldDelegate.outerColor != outerColor;
 }

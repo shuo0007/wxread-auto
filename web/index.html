@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#fafafa" />
+  <meta name="wxread-ui-mode" content="__WXREAD_UI_MODE__" />
+  <meta name="description" content="wxread-auto __WXREAD_MODE_LABEL__ - 微信读书云端自动阅读与精细化排程工作台" />
+  <link rel="icon" type="image/svg+xml" href="/static/shared/brand-icon.svg" />
+  <title>__WXREAD_TITLE__</title>
+  <script>
+    (function () {
+      var qp = new URLSearchParams(window.location.search).get('theme');
+      var t = (qp === 'dark' || qp === 'light') ? qp : localStorage.getItem('wr_theme');
+      if (t !== 'dark' && t !== 'light') {
+        t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.setAttribute('data-theme', t);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', t === 'dark' ? '#09090b' : '#fafafa');
+    })();
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <noscript>wxread-auto __WXREAD_MODE_LABEL__ 需要启用 JavaScript 运行。</noscript>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

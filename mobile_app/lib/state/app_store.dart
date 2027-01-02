@@ -15,9 +15,13 @@ class AppStore extends ChangeNotifier {
   static const _kRememberPwd = 'wr_remember_pwd';
   static const _kSavedPwd = 'wr_saved_pwd';
   static const _kOnboardingSeen = 'wr_perm_onboarding_seen_v21';
+  static const _kCacheDashboard = 'wr_cache_dash_v3';
+  static const _kCacheBooks = 'wr_cache_books_v3';
+  static const _kCacheTasks = 'wr_cache_tasks_v3';
 
   final WxReadApiClient api = WxReadApiClient();
   final SseClient _sse = SseClient();
+  final ValueNotifier<int> clockTick = ValueNotifier<int>(0);
   Timer? _tickTimer;
 
   bool initialized = false;
@@ -68,6 +72,12 @@ class AppStore extends ChangeNotifier {
         if (list.isNotEmpty) profiles = list;
       } catch (_) {}
     }
+
+    // Hydrate SWR cold-start snapshots (<50ms instant paint)
+    if (isLoggedIn) {
+      _hydrateSnapshot(prefs);
+    }
+
     await refreshPermissions();
     initialized = true;
     notifyListeners();
@@ -78,8 +88,111 @@ class AppStore extends ChangeNotifier {
         await refreshPermissions();
       }
       _startLiveLoops();
-      await refreshAll();
+      unawaited(refreshAll().catchError((_) {}));
     }
+  }
+
+  void _hydrateSnapshot(SharedPreferences prefs) {
+    try {
+      final rawDash = prefs.getString(_kCacheDashboard);
+      if (rawDash != null && rawDash.isNotEmpty) {
+        dashboard = DashboardData.fromJson(jsonDecode(rawDash) as Map<String, dynamic>);
+      }
+      final rawBooks = prefs.getString(_kCacheBooks);
+      if (rawBooks != null && rawBooks.isNotEmpty) {
+        books = (jsonDecode(rawBooks) as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .map(BookItem.fromJson)
+            .toList();
+      }
+      final rawTasks = prefs.getString(_kCacheTasks);
+      if (rawTasks != null && rawTasks.isNotEmpty) {
+        tasks = (jsonDecode(rawTasks) as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .map(TaskItem.fromJson)
+            .toList();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistSnapshot() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final d = dashboard;
+      if (d != null) {
+        await prefs.setString(
+          _kCacheDashboard,
+          jsonEncode({
+            'account': d.account == null
+                ? null
+                : {'name': d.account!.name, 'avatar': d.account!.avatar, 'status': d.account!.status},
+            'wrpa_ok': d.wrpaOk,
+            'today_seconds': d.todaySeconds,
+            'auto_today_seconds': d.autoTodaySeconds,
+            'manual_today_seconds': d.manualTodaySeconds,
+            'daily_goal_minutes': d.dailyGoalMinutes,
+            'tasks_count': d.tasksCount,
+            'books_count': d.booksCount,
+            'server_time_ms': d.serverTimeMs,
+            'guard': {
+              'guard_enabled': d.guard.guardEnabled,
+              'guard_cooldown_minutes': d.guard.cooldownMinutes,
+              'guard_auto_resume': d.guard.autoResume,
+              'muted': d.guard.muted,
+              'mute_until': d.guard.muteUntil,
+              'mute_source': d.guard.muteSource,
+              'in_dnd': d.guard.inDnd,
+              'dnd_label': d.guard.dndLabel,
+              'phone_active': d.guard.phoneActive,
+              'last_phone_book': d.guard.lastPhoneBook,
+            },
+          }),
+        );
+      }
+      if (books.isNotEmpty) {
+        await prefs.setString(
+          _kCacheBooks,
+          jsonEncode(
+            books
+                .take(80)
+                .map((b) => {
+                      'book_id': b.bookId,
+                      'title': b.title,
+                      'author': b.author,
+                      'cover_url': b.coverUrl,
+                      'progress_pct': b.progressPct,
+                      'total_words': b.totalWords,
+                      'archives': b.archives,
+                    })
+                .toList(),
+          ),
+        );
+      }
+      if (tasks.isNotEmpty) {
+        await prefs.setString(
+          _kCacheTasks,
+          jsonEncode(
+            tasks
+                .map((t) => {
+                      'id': t.id,
+                      'book_id': t.bookId,
+                      'book_title': t.bookTitle,
+                      'target_minutes': t.targetMinutes,
+                      'schedule_type': t.scheduleType,
+                      'cron_expr': t.cronExpr,
+                      'enabled': t.enabled,
+                      'status': t.status,
+                      'status_label': t.statusLabel,
+                      'words_per_hour': t.wordsPerHour,
+                      'in_smart_plan': t.inSmartPlan,
+                      'progress_pct': t.progressPct,
+                      'total_words': t.totalWords,
+                    })
+                .toList(),
+          ),
+        );
+      }
+    } catch (_) {}
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -147,10 +260,31 @@ class AppStore extends ChangeNotifier {
     _tickTimer = null;
     api.token = '';
     dashboard = null;
+    books = const [];
+    tasks = const [];
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kToken);
+    await prefs.remove(_kCacheDashboard);
+    await prefs.remove(_kCacheBooks);
+    await prefs.remove(_kCacheTasks);
     notifyListeners();
   }
+
+  DashboardData _copyDashWithGuard(DashboardData d, GuardState g) => DashboardData(
+        account: d.account,
+        wrpaOk: d.wrpaOk,
+        todaySeconds: d.todaySeconds,
+        autoTodaySeconds: d.autoTodaySeconds,
+        manualTodaySeconds: d.manualTodaySeconds,
+        dailyGoalMinutes: d.dailyGoalMinutes,
+        tasksCount: d.tasksCount,
+        booksCount: d.booksCount,
+        serverTimeMs: d.serverTimeMs,
+        runningTasks: d.runningTasks,
+        recentLogs: d.recentLogs,
+        guard: g,
+        smartPlanToday: d.smartPlanToday,
+      );
 
   void _startLiveLoops() {
     _sse.connect(
@@ -164,22 +298,7 @@ class AppStore extends ChangeNotifier {
       },
       onEvent: (ev) {
         if (ev.name == 'guard_state' && dashboard != null) {
-          final g = GuardState.fromJson(ev.data);
-          dashboard = DashboardData(
-            account: dashboard!.account,
-            wrpaOk: dashboard!.wrpaOk,
-            todaySeconds: dashboard!.todaySeconds,
-            autoTodaySeconds: dashboard!.autoTodaySeconds,
-            manualTodaySeconds: dashboard!.manualTodaySeconds,
-            dailyGoalMinutes: dashboard!.dailyGoalMinutes,
-            tasksCount: dashboard!.tasksCount,
-            booksCount: dashboard!.booksCount,
-            serverTimeMs: dashboard!.serverTimeMs,
-            runningTasks: dashboard!.runningTasks,
-            recentLogs: dashboard!.recentLogs,
-            guard: g,
-            smartPlanToday: dashboard!.smartPlanToday,
-          );
+          dashboard = _copyDashWithGuard(dashboard!, GuardState.fromJson(ev.data));
           notifyListeners();
         } else if (ev.name == 'task_heartbeat' || ev.name == 'task_status' || ev.name == 'slice_update') {
           refreshDashboard().catchError((_) {});
@@ -187,10 +306,11 @@ class AppStore extends ChangeNotifier {
         }
       },
     );
+    // Scoped 1s tick ONLY increments clockTick ValueNotifier -> zero full-tree rebuilds!
     _tickTimer?.cancel();
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (dashboard != null && dashboard!.runningTasks.any((t) => t.status == 'running')) {
-        notifyListeners();
+        clockTick.value = clockTick.value + 1;
       }
     });
   }
@@ -225,6 +345,7 @@ class AppStore extends ChangeNotifier {
       refreshTasksAndSmartPlan(),
       refreshTelemetryAndSettings(),
     ]);
+    unawaited(_persistSnapshot());
   }
 
   Future<void> refreshDashboard() async {
@@ -237,6 +358,7 @@ class AppStore extends ChangeNotifier {
       weeklyDaily = results[1] as List<DailyPoint>;
       _dashFetchedAt = DateTime.now();
       notifyListeners();
+      unawaited(_persistSnapshot());
     } on ApiException catch (e) {
       if (e.statusCode == 401) await logout();
       rethrow;
@@ -274,14 +396,73 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Optimistic Pause / Resume with rollback
   Future<void> pauseAutoReading({int minutes = 0}) async {
-    await api.muteGuard(minutes: minutes, source: 'manual');
-    await refreshDashboard();
+    final prev = dashboard;
+    if (prev != null) {
+      final g = prev.guard;
+      dashboard = _copyDashWithGuard(
+        prev,
+        GuardState(
+          guardEnabled: g.guardEnabled,
+          cooldownMinutes: g.cooldownMinutes,
+          autoResume: g.autoResume,
+          countManualTowardGoal: g.countManualTowardGoal,
+          muted: true,
+          muteUntil: minutes > 0 ? DateTime.now().add(Duration(minutes: minutes)).toIso8601String() : '',
+          muteSource: 'manual',
+          inDnd: g.inDnd,
+          dndLabel: g.dndLabel,
+          phoneActive: g.phoneActive,
+          cooldownRemainingSeconds: g.cooldownRemainingSeconds,
+          lastPhoneBook: g.lastPhoneBook,
+          dndSlots: g.dndSlots,
+        ),
+      );
+      notifyListeners();
+    }
+    try {
+      await api.muteGuard(minutes: minutes, source: 'manual');
+      await refreshDashboard();
+    } catch (e) {
+      dashboard = prev;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> resumeAutoReading() async {
-    await api.resumeGuard(source: 'manual');
-    await refreshDashboard();
+    final prev = dashboard;
+    if (prev != null) {
+      final g = prev.guard;
+      dashboard = _copyDashWithGuard(
+        prev,
+        GuardState(
+          guardEnabled: g.guardEnabled,
+          cooldownMinutes: g.cooldownMinutes,
+          autoResume: g.autoResume,
+          countManualTowardGoal: g.countManualTowardGoal,
+          muted: false,
+          muteUntil: '',
+          muteSource: '',
+          inDnd: g.inDnd,
+          dndLabel: g.dndLabel,
+          phoneActive: g.phoneActive,
+          cooldownRemainingSeconds: g.cooldownRemainingSeconds,
+          lastPhoneBook: g.lastPhoneBook,
+          dndSlots: g.dndSlots,
+        ),
+      );
+      notifyListeners();
+    }
+    try {
+      await api.resumeGuard(source: 'manual');
+      await refreshDashboard();
+    } catch (e) {
+      dashboard = prev;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> toggleGuardMute() async {
@@ -290,6 +471,41 @@ class AppStore extends ChangeNotifier {
     } else {
       await pauseAutoReading(minutes: 0);
     }
+  }
+
+  Future<void> stopTaskOptimistic(int taskId) async {
+    final prev = dashboard;
+    if (prev != null) {
+      dashboard = DashboardData(
+        account: prev.account,
+        wrpaOk: prev.wrpaOk,
+        todaySeconds: prev.todaySeconds,
+        autoTodaySeconds: prev.autoTodaySeconds,
+        manualTodaySeconds: prev.manualTodaySeconds,
+        dailyGoalMinutes: prev.dailyGoalMinutes,
+        tasksCount: prev.tasksCount,
+        booksCount: prev.booksCount,
+        serverTimeMs: prev.serverTimeMs,
+        runningTasks: prev.runningTasks.where((t) => t.id != taskId).toList(),
+        recentLogs: prev.recentLogs,
+        guard: prev.guard,
+        smartPlanToday: prev.smartPlanToday,
+      );
+      notifyListeners();
+    }
+    try {
+      await api.stopTask(taskId);
+      await refreshAll();
+    } catch (e) {
+      dashboard = prev;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> patchTaskInline(int taskId, Map<String, dynamic> body) async {
+    await api.updateTask(taskId, body);
+    await refreshTasksAndSmartPlan();
   }
 
   Future<void> quickStartBook(BookItem book) async {
@@ -351,6 +567,7 @@ class AppStore extends ChangeNotifier {
   void dispose() {
     _sse.disconnect();
     _tickTimer?.cancel();
+    clockTick.dispose();
     api.close();
     super.dispose();
   }

@@ -2,41 +2,45 @@
 
 <img src="docs/brand-icon.png" alt="wxread-auto brand icon" width="96" height="96" />
 
-# wxread-auto v2.1
+# wxread-auto v3.0
 
-**微信读书刷时长助你成为霸榜“大佬” —— 微信读书自动阅读、700 万字控速推进、手机阅读自动检测与多书自动排程全栈平台（桌面 Web + 移动 Web + Flutter Android 原生 App）**
+**微信读书刷时长助你成为霸榜“大佬”：微信读书自动阅读、700 万字控速推进、手机阅读自动检测与多书自动排程全栈平台（React 19 精密极简 Web 工作台 + Flutter Android 原生 App）**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](backend/requirements.txt)
+[![React 19 + Vite 6](https://img.shields.io/badge/Web-React%2019%20%2B%20Tailwind%20v4-2563EB.svg)](web/)
 [![Node 20 VM](https://img.shields.io/badge/WRPA-Node%2020%20VM-339933.svg)](wrpa_sidecar/server.js)
-[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v2.1%20APK-02569B.svg)](mobile_app/)
-[![Docker Ready](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED.svg)](docker-compose.yml)
+[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v3.0%20APK-02569B.svg)](mobile_app/)
+[![Docker Ready](https://img.shields.io/badge/Docker-Multi--Stage%20Ready-2496ED.svg)](docker-compose.yml)
 
-**一次部署 · 三端互通 · 独立品牌图标 · 一键三步自动授权 · 700 万字精准控速 · 手机阅读自动暂停 · 24h 自动排程 · 宣纸浅色 / 曜石深色双主题**
+**Linear / Vercel 级精密极简重构 · 三端原生体验同步 · 工业级前端缓存与零闪烁更新 · 700 万字精准控速 · 手机阅读自动暂停 · 24h 自动排程**
 
-[v2.1 全栈体验升级](#v21-全栈体验与交互升级) | [核心引擎能力](#核心引擎能力) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
+[v3.0 旗舰重构亮点](#v30-精密极简重构与工业级性能) | [核心引擎能力](#核心引擎能力) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
 
 </div>
 
 ---
 
-**wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与 Android 手机打造的**微信读书自动阅读与精细化排程平台**。内置 **Node 20 V8 VM 协议签名沙箱**、**SQLite WAL 持久连接池**、**HTTP/2 共享长连接客户端**与 **SSE 实时同步引擎**，部署后同时提供 **桌面端控制台（`:26881`）**、**手机端 Web（`:26880`）** 以及 **Flutter Android 原生 App（含系统级 `UsageStatsManager` 微信读书前台识别、一键三步自动授权、开机自启保活与「自动刷读」下拉快捷磁贴）**。
+**wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与 Android 手机打造的**微信读书自动阅读与精细化排程平台**。后端内置 **Node 20 V8 VM 协议签名沙箱**、**SQLite WAL 持久连接池**、**HTTP/2 共享长连接客户端**与 **SSE 实时同步引擎**；前端于 **v3.0** 全面升级为 **React 19 + Vite 6 + Tailwind CSS v4 + TanStack Query/Virtual** 精密极简工作台，并与 **Flutter Android 原生 App** 保持统一设计语言与毫秒级数据同步，部署后同时提供 **桌面端工作台（`:26881`）**、**移动端纯触控 Web（`:26880`）** 以及 **Android 原生客户端**。
 
 ---
 
-## v2.1 全栈体验与交互升级
+## v3.0 精密极简重构与工业级性能
 
-1. **全新独立品牌视觉与冷启动页**
-   - 原创设计「深邃靛蓝渐变 + 宣纸翻开书页 + 荧光青时间弧」矢量图标，完整覆盖 Android Adaptive Icon（圆/方自适应前景与背景）、多密度桌面图标、浅/深双主题原生冷启动 Splash 以及 Web Favicon / 侧栏品牌徽章。
-2. **Android 端一键三步自动授权与开机自启保活**
-   - 登录后自动弹出轻量「开启后台零冲突保护」引导卡，用户只需点击一次按钮、在系统原生弹窗依次点「允许」，即可顺滑完成 **状态栏提醒（Android 13+） -> 电池优化白名单 -> 直达本应用的微信读书前台识别授权**，授权完毕自动拉起后台守护服务。
-   - 新增 `WeReadBootReceiver`（支持 `BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`），手机重启或覆盖安装后自动恢复后台守护；系统下拉快捷磁贴升级为直观的 **「自动刷读」**（`运行中` / `已暂停`）。
-3. **自然中文文案 + 高频一键便捷操作**
-   - 全局淘汰晦涩技术词：顶部与首页「我在看书 / 静音 / 避让」全面升级为 **「暂停挂机」**，点击可自由选择 `暂停 30 分钟` / `暂停 1 小时` / `暂停 2 小时` / `一直暂停直到我恢复`，暂停态高亮为 **「已暂停 · 点击恢复」**，状态标签统一为 `手读暂停中`；底层遥测指标收入设置页折叠式 **「运行诊断（高级）」**。
-   - 首页新增 **「一键续刷」** 快捷区（置顶展示最近/空闲计划，一键继续）；书架新增 **微信读书分组筛选栏**（含 Flutter App）与 **「直接开刷」**（免填弹窗、按默认稳妥配速即刻开刷）+ **「精细配置」** 双按钮。
-   - 登录页支持勾选「记住管理密码，下次自动填充」。
-4. **旗舰克制弹簧微动效**
-   - Flutter 与 Web 双端同步接入平滑微动效：双环仪表盘弹性展开、页面/卡片轻量渐入、按钮按压回弹与触觉反馈（`HapticFeedback`）、骨架屏加载（`DashboardSkeleton`）与在线呼吸光点。
+1. **Linear / Vercel 级精密视觉系统（三端严格同步）**
+   - 采用 **Zinc 冷静浅灰（`#FAFAFA` / `#FFFFFF` / `#09090B`）** 与 **Graphite 深邃石墨（`#09090B` / `#111113` / `#FAFAFA`）** 双主题体系，全站收敛为单一克制钴蓝强调色（`#2563EB` / `#3B82F6`），彻底消除浅色模式暗色大卡片割裂感与多余阴影噪点。
+   - 统一 `1px` 发丝线边框、严谨圆角层级（容器 `12px` / 控件 `8px` / 胶囊 `999px`）、`@phosphor-icons/react` 统一描边图标与 `tabular-nums` 等宽数字排版。
+   - 首页重构为 **纵向精密工作流**：顶部 `DualRingGauge` 今日阅读指标条 -> 正在阅读 / 一键续刷 -> 单行「手机阅读自动检测」状态栏 -> 7 日趋势与精简记录；跨 Tab 常驻轻量悬浮胶囊 **`LiveReadingDock`**。
+2. **工业级前端架构与渲染性能**
+   - **现代编译产物 + 1 年强缓存**：彻底取代传统内联字符串拼接与 CDN 运行时解析，迁移至 **React 19 + TypeScript + Vite 6 + Tailwind v4**，输出带内容哈希的静态分包，由 FastAPI 挂载 `/assets/*` 返回 `Cache-Control: public, max-age=31536000, immutable`（HTML 壳返回 `no-cache`），配合多阶段 `Dockerfile` 一键打包。
+   - **局部 1 秒高频隔离渲染**：`LiveReadingDock` 与阅读计时器拆分为独立计时叶子组件（Web 独立 `useState` / Flutter 独立 `ValueNotifier<int> clockTick`），每秒仅重绘计时文本本身，零整树重渲染。
+   - **SWR 瞬时冷启动 + 乐观更新 + 虚拟列表**：Web 端接入 `@tanstack/react-query` + `@tanstack/react-virtual`（书架与长日志平滑虚拟滚动）及 SSE 精准缓存合并；Flutter App 接入 `SharedPreferences` 冷启动秒开快照与全操作乐观更新（失败自动回滚）。
+   - **纯 GPU 动效**：Web 采用 `motion/react`（`LazyMotion` + `domAnimation`），进度条全面改用 `transform: scaleX()` 合成层动画，完整尊重 `prefers-reduced-motion`。
+3. **严格区分「桌面效率」与「移动纯触控」交互人体工学**
+   - **桌面端（`>= 1024px` 宽屏非触控）**：专属按需懒加载 **`Cmd / Ctrl + K` 命令面板**，支持全书架搜索、直达开刷、快速暂停与页面切换。
+   - **移动端 Web 与 Flutter App**：**100% 纯触控优先，零键盘快捷键与提示**；高频操作前移至单手触达区（首页一键续刷、书架分组筛选与「直接开刷」、自动排程内联速选速度档与一键启停、跨页悬浮 `LiveReadingDock` 随时暂停/停止）。
+4. **Android 原生保活与独立品牌资产延续**
+   - 保留独立矢量品牌图标与双主题原生 Splash、一键三步自动授权（通知 -> 电池白名单 -> 微信读书前台识别）、`WeReadBootReceiver` 开机/更新自启恢复与系统下拉「自动刷读」快捷磁贴。
 
 ---
 
@@ -53,29 +57,29 @@
 3. **多书自动排程与 24 小时时间轴**
    - 3 大开箱作息预设：`空闲穿插 + 晚间免打扰（推荐）`、`睡眠专属时段`、`全天候见缝插针`。
    - 3 种多书分配策略：`按截止天数冲刺`、`按书籍权重比例`、`按优先级逐本刷完`，支持单书余量封顶与盈余自动重分配、20~45 分钟自然阅读时段与每日安全上限，每日凌晨 `00:05` 自动重算。
-4. **工业级性能与可观测性**
-   - SQLite WAL 持久化异步读写池、L1 内存 LRU + L2 SQLite 章节正文双层缓存、共享 `ClientRegistry` HTTP/2 长连接池、`/api/events` SSE 毫秒级推送（零闪烁局部 DOM 更新）、GZip 压缩、P95 运行诊断与一键在线热备份 `.db`。
+4. **工业级后端性能与可观测性**
+   - SQLite WAL 持久化异步读写池、L1 内存 LRU + L2 SQLite 章节正文双层缓存、共享 `ClientRegistry` HTTP/2 长连接池、`/api/events` SSE 毫秒级推送、GZip 压缩、P95 运行诊断与一键在线热备份 `.db`。
 
 ---
 
 ## 双主题界面与核心功能预览
 
-全站采用 **「宣纸墨韵」双主题设计**：浅色模式为宣纸暖白（`#F7F5F0`），深色模式为深邃曜石（`#0F1115`），支持零闪烁自动跟随系统或手动一键切换。
+全站采用 **Zinc 冷静浅色（`#FAFAFA` / `#FFFFFF`）与 Graphite 深邃石墨（`#09090B` / `#111113`）双主题设计**，支持零闪烁自动跟随系统或手动一键切换。
 
-### 1. 桌面工作台：总览看板（宣纸浅色 & 曜石深色）
-- 顶部集成「暂停挂机」时长下拉菜单、主题切换与实时同步状态；Hero 卡片采用**双环仪表盘**，下方新增**一键续刷**快捷条与**手机阅读自动检测**状态栏。
+### 1. 桌面工作台：总览看板（Zinc 浅色 & Graphite 深色）
+- 顶部集成快捷命令搜索（`Cmd/Ctrl+K`）、书架同步、「暂停挂机」时长下拉菜单与主题切换；主体采用纵向精密流布局，融合双环仪表盘、一键续刷、手机阅读自动检测状态栏、7 日趋势与跨页悬浮 `LiveReadingDock`。
 
-![电脑端总览看板 - 宣纸浅色](docs/preview-desktop-dashboard.png)
+![电脑端总览看板 - Zinc 浅色](docs/preview-desktop-dashboard.png)
 
-![电脑端总览看板 - 曜石深色](docs/preview-desktop-dashboard-dark.png)
+![电脑端总览看板 - Graphite 深色](docs/preview-desktop-dashboard-dark.png)
 
 ### 2. 多书自动排程、24 小时时间轴与免打扰设置
-- 一屏统览 3 大作息预设、24 小时可视化时间轴（允许挂机时段 / 免打扰时段 / 已排阅读时段 / 当前时刻红线）、今日阅读时段清单及全书预计读完日期（ETA）。
+- 一屏统览 3 大作息预设、24 小时可视化时间轴（允许挂机时段 / 免打扰时段 / 已排阅读时段 / 当前时刻红线）、今日阅读时段清单及多书内联开关与速选配速档位。
 
 ![电脑端多书自动排程与 24h 时间轴](docs/preview-desktop-smart.png)
 
 ### 3. 700 万字双向控速抽屉
-- 书架支持一键「直接开刷」或点「精细配置」展开右侧抽屉：实时分析字数、滑动设定 `0.3~50.0 万字/小时` 或反推目标读完天数，并一键加入「自动排程」计划池。
+- 虚拟化书架支持微信读书分组筛选、一键「直接开刷」或点「精细配置」展开右侧抽屉：实时分析字数、滑动设定 `0.3~50.0 万字/小时` 或反推目标读完天数，并一键加入「自动排程」计划池。
 
 ![电脑端 700 万字双向控速任务抽屉](docs/preview-desktop-shelf-drawer.png)
 
@@ -84,7 +88,8 @@
 
 ![电脑端账号设置与运行诊断](docs/preview-desktop-settings.png)
 
-### 5. 移动端 5 视图双主题总览（端口 `:26880`）
+### 5. 移动端纯触控 5 视图双主题总览（端口 `:26880`）
+- 零键盘提示、大触控热区、底部 4 Tab + 跨页悬浮 `LiveReadingDock` 胶囊。
 
 ![手机端全功能 5 视图双主题总览](docs/preview-mobile-suite.png)
 
@@ -92,13 +97,14 @@
 
 ## Flutter Android 原生伴侣客户端
 
-项目在 [`mobile_app/`](mobile_app/) 提供了完整的 **Flutter Material 3 + Kotlin 原生 Android 客户端**（包名 `com.wxreadauto.app`）：
+项目在 [`mobile_app/`](mobile_app/) 提供了完整的 **Flutter Material 3 + Kotlin 原生 Android 客户端**（`v3.0.0`，包名 `com.wxreadauto.app`）：
 
 - **直接安装**：前往本仓库 [GitHub Releases](https://github.com/shuo0007/wxread-auto/releases) 下载 `app-arm64-v8a-release.apk`（主流 64 位安卓手机推荐）或通用包 `app-release.apk`。
-- **开箱自动引导权限**：
-  1. 输入服务器地址（如 `http://你的服务器IP:26880` 或 NAT 映射地址）与管理密码登录（支持记住密码）；
-  2. 登录后自动弹出「开启后台零冲突保护」底栏，点击「一键自动开启」，按系统提示依次点击 **允许状态栏提醒 -> 允许后台无限制运行 -> 打开微信读书前台识别开关**；
-  3. 授权完成后后台守护自动启动，并支持开机/更新自动恢复，同时可在系统下拉控制中心添加 **「自动刷读」** 快捷开关。
+- **v3.0 原生体验同步**：
+  1. 同步切换至 Zinc 浅色 / Graphite 深色 + 钴蓝 Linear 精密主题；
+  2. 冷启动直接从本地 `SharedPreferences` 恢复上次看板快照，零白屏等待；
+  3. 新增跨页悬浮 `LiveReadingDock` 胶囊，并通过独立 `ValueNotifier<int> clockTick` 实现局部 1 秒计时更新；
+  4. 登录后自动弹出「开启后台零冲突保护」引导卡，一键三步完成状态栏提醒、电池白名单与微信读书前台识别授权，并支持开机/更新自动恢复及系统下拉「自动刷读」快捷磁贴。
 - **本地源码构建**：
   ```bash
   cd mobile_app
@@ -113,15 +119,15 @@
 
 | 端别 | 默认端口 | 同端口兼容路径 | 说明 |
 | :--- | :--- | :--- | :--- |
-| Flutter Android 原生 App | 连接任意服务端端口 | — | 独立图标、三步自动授权、开机自启保活与「自动刷读」下拉快捷磁贴 |
-| 电脑端桌面工作台 | `http://服务器IP:26881/` | `/desktop` 或 `/pc` | 6 大侧栏模块、双环总览、一键续刷、24h 时间轴、700 万字控速抽屉与折叠诊断 |
-| 手机端 Web 控制台 | `http://服务器IP:26880/` | `/mobile` 或 `/m` | 底部 4 Tab（总览/书架/排程/我的）、暂停时长底栏、一键续刷与直接开刷 |
+| Flutter Android 原生 App | 连接任意服务端端口 | 无 | 独立图标、三步自动授权、冷启动秒开、悬浮阅读胶囊与「自动刷读」磁贴 |
+| 电脑端桌面工作台 | `http://服务器IP:26881/` | `/desktop` 或 `/pc` | Linear 精密侧栏、`Cmd/Ctrl+K` 命令面板、双环总览、24h 时间轴与虚拟化书架 |
+| 手机端纯触控 Web | `http://服务器IP:26880/` | `/mobile` 或 `/m` | 纯触控底部 4 Tab、跨页悬浮 `LiveReadingDock`、暂停时长底栏与直接开刷 |
 
 ---
 
 ## Docker 一键部署（推荐）
 
-适用环境：Linux 云服务器（Ubuntu / Debian / CentOS）、群晖 / 威联通 NAS、macOS 或 Windows Docker Desktop。
+适用环境：Linux 云服务器（Ubuntu / Debian / CentOS）、群晖 / 威联通 NAS、macOS 或 Windows Docker Desktop。`Dockerfile` 采用 Node 20 -> Python 3.12 多阶段构建，自动编译生产版前端资源。
 
 ```bash
 # 1. 拉取仓库
@@ -155,7 +161,13 @@ docker compose up -d --build
 需要 Python 3.10+ 与 Node.js 20+：
 
 ```powershell
-# Windows PowerShell 一键启动
+# 1. 编译前端生产包（仅首次或修改前端后执行）
+cd web
+npm ci
+npm run build
+cd ..
+
+# 2. Windows PowerShell 一键启动
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r backend/requirements.txt
 .\start.ps1
@@ -163,6 +175,7 @@ python -m venv .venv
 
 ```bash
 # Linux / macOS 一键启动
+(cd web && npm ci && npm run build)
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
 chmod +x start.sh && ./start.sh
@@ -174,9 +187,9 @@ chmod +x start.sh && ./start.sh
 
 ```mermaid
 flowchart TB
-    Android["Flutter Android 原生 App v2.1\n(独立图标 + 三步自动授权 + 开机保活 + 自动刷读磁贴)"] -->|"REST + SSE + /api/guard/mute"| API["FastAPI 共享核心 (GZip + SSE EventBus)"]
-    Desktop["电脑端桌面工作台 :26881"] -->|"REST + SSE"| API
-    Mobile["手机 Web 控制台 :26880"] -->|"REST + SSE"| API
+    Android["Flutter Android 原生 App v3.0\n(Linear双主题 + 冷启动SWR + 独立clockTick + 三步自动授权)"] -->|"REST + SSE + /api/guard/mute"| API["FastAPI 共享核心 (GZip + SSE + Immutable /assets)"]
+    Desktop["React 19 桌面工作台 :26881\n(Cmd+K命令面板 + TanStack Virtual)"] -->|"REST + SSE"| API
+    Mobile["React 19 纯触控移动 Web :26880\n(LiveReadingDock + 零快捷键提示)"] -->|"REST + SSE"| API
     API --> Guard["ActivityGuardService\n(Android 守护 + 定时暂停 + 免打扰 + 3信号跨书检测)"]
     API --> Alloc["TimeAllocatorService\n(多书每日目标 / 24h 阅读时段排程)"]
     API --> Sched["SchedulerService + BookProgressEngine\n(0.3~50万字/h + 100%自动完结)"]
@@ -197,5 +210,5 @@ flowchart TB
    在书架点击「精细配置」->「实时分析字数」，然后直接拖动速度滑块（`0.3~50.0 万字/小时`）或在「目标读完天数」里填 `30`，系统会自动双向换算并精确控制每次心跳推进的字数与跨章节奏，读到 100% 时自动调用微信读书官方接口标记已读完。如果只是想快速开刷，直接点「直接开刷」即可按稳妥速度立即启动。
 3. **扫码后 Cookie 放着不用会过期吗？**
    调度引擎每隔 6 小时（可通过 `WEREAD_COOKIE_RENEW_HOURS` 调整）自动续期 `wr_skey`；如触发风控或需重新扫码，控制台和推送渠道（Bark / PushPlus / Server 酱 / Telegram / Webhook）会立即提醒。
-4. **旧版升级到 v2.1 会丢失数据吗？**
-   不会。启动时自动对现有 `data/weread.db` 执行幂等字段迁移，完整保留原有账号 Cookie、书架、计划、管理密码与历史记录。
+4. **旧版升级到 v3.0 会丢失数据吗？**
+   不会。后端完整兼容现有 `data/weread.db` 与 `.env`，重启或重新构建容器后无缝保留原有账号 Cookie、书架、计划、管理密码与历史记录。

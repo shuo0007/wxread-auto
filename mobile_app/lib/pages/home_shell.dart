@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../state/app_store.dart';
+import '../widgets/live_reading_dock.dart';
 import '../widgets/motion.dart';
 import '../widgets/permission_onboarding_sheet.dart';
 import '../widgets/qr_login_dialog.dart';
@@ -50,26 +51,7 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
-  Future<void> _handlePauseOrResume(bool isMuted) async {
-    if (isMuted) {
-      HapticFeedback.mediumImpact();
-      try {
-        await widget.store.resumeAutoReading();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('已恢复云端自动挂机')),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('恢复失败：$e')),
-          );
-        }
-      }
-      return;
-    }
-
+  Future<void> _openPauseSheet() async {
     HapticFeedback.lightImpact();
     await showModalBottomSheet<void>(
       context: context,
@@ -94,12 +76,37 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  Future<void> _handlePauseOrResume(bool isMuted) async {
+    if (isMuted) {
+      HapticFeedback.mediumImpact();
+      try {
+        await widget.store.resumeAutoReading();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('已恢复云端自动挂机')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('恢复失败：$e')));
+        }
+      }
+      return;
+    }
+    await _openPauseSheet();
+  }
+
   @override
   Widget build(BuildContext context) {
     final g = widget.store.dashboard?.guard;
     final isMuted = g?.muted == true;
     final isYield = g?.isYielding == true;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final warnCol = isDark ? AppColors.darkWarn : AppColors.lightWarn;
+    final okCol = isDark ? AppColors.darkOk : AppColors.lightOk;
+    final tealCol = isDark ? AppColors.darkTeal : AppColors.lightTeal;
+    final mutedCol = isDark ? AppColors.darkMuted : AppColors.lightMuted;
     const titles = ['阅读总览', '我的书架', '自动排程', '我的'];
 
     final pages = [
@@ -111,32 +118,28 @@ class _HomeShellState extends State<HomeShell> {
 
     return Scaffold(
       appBar: AppBar(
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: borderCol),
+        ),
         title: Row(
           children: [
-            const BrandLogoBadge(size: 32, radius: 9),
+            const BrandLogoBadge(size: 30, radius: 8),
             const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(titles[_index], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                Text(titles[_index], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (widget.store.sseConnected) ...[
-                      BreathingDot(
-                        color: isDark ? AppColors.darkTeal : AppColors.lightTeal,
-                        size: 6,
-                      ),
+                      BreathingDot(color: tealCol, size: 6),
                       const SizedBox(width: 4),
                     ],
                     Text(
                       widget.store.sseConnected ? '实时同步' : '自动刷新',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: widget.store.sseConnected
-                            ? (isDark ? AppColors.darkTeal : AppColors.lightTeal)
-                            : Colors.grey,
-                      ),
+                      style: TextStyle(fontSize: 10.5, color: widget.store.sseConnected ? tealCol : mutedCol),
                     ),
                   ],
                 ),
@@ -148,32 +151,26 @@ class _HomeShellState extends State<HomeShell> {
           Padding(
             padding: const EdgeInsets.only(right: 4),
             child: ActionChip(
-              backgroundColor: isMuted
-                  ? AppColors.lightWarn.withValues(alpha: isDark ? 0.22 : 0.16)
-                  : null,
-              side: isMuted
-                  ? BorderSide(color: AppColors.lightWarn.withValues(alpha: 0.55))
-                  : null,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+              backgroundColor: isMuted ? warnCol.withValues(alpha: 0.14) : null,
+              side: BorderSide(color: isMuted ? warnCol.withValues(alpha: 0.45) : borderCol),
               avatar: Icon(
                 isMuted
-                    ? Icons.play_circle_filled_rounded
-                    : (isYield ? Icons.pause_circle_filled_rounded : Icons.pause_circle_outline_rounded),
+                    ? Icons.play_arrow_rounded
+                    : (isYield ? Icons.pause_circle_filled_rounded : Icons.pause_rounded),
                 size: 16,
-                color: isMuted || isYield ? AppColors.lightWarn : AppColors.lightOk,
+                color: isMuted || isYield ? warnCol : okCol,
               ),
               label: Text(
                 isMuted ? '已暂停 · 恢复' : '暂停挂机',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: isMuted ? FontWeight.w600 : FontWeight.w500,
-                ),
+                style: TextStyle(fontSize: 12, fontWeight: isMuted ? FontWeight.w600 : FontWeight.w500),
               ),
               onPressed: () => _handlePauseOrResume(isMuted),
             ),
           ),
           IconButton(
             tooltip: '切换浅色/深色',
-            icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 20),
             onPressed: () {
               HapticFeedback.selectionClick();
               widget.store.toggleLightDark(context);
@@ -181,7 +178,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
           IconButton(
             tooltip: '扫码登录/续期',
-            icon: const Icon(Icons.qr_code_scanner_rounded),
+            icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
             onPressed: () => showDialog(
               context: context,
               builder: (_) => QrLoginDialog(store: widget.store),
@@ -189,55 +186,41 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (child, animation) => FadeTransition(
-          opacity: animation,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.015),
-              end: Offset.zero,
-            ).animate(animation),
-            child: child,
+      body: Column(
+        children: [
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: child),
+              child: KeyedSubtree(key: ValueKey<int>(_index), child: pages[_index]),
+            ),
           ),
-        ),
-        child: KeyedSubtree(
-          key: ValueKey<int>(_index),
-          child: pages[_index],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) {
-          if (i != _index) {
-            HapticFeedback.selectionClick();
-            setState(() => _index = i);
-          }
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded),
-            label: '总览',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book_rounded),
-            label: '书架',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.schedule_outlined),
-            selectedIcon: Icon(Icons.schedule_rounded),
-            label: '排程',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: '我的',
+          LiveReadingDock(
+            store: widget.store,
+            onJumpDashboard: () => setState(() => _index = 0),
+            onOpenPauseSheet: _openPauseSheet,
           ),
         ],
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol, width: 1))),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) {
+            if (i != _index) {
+              HapticFeedback.selectionClick();
+              setState(() => _index = i);
+            }
+          },
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart_rounded), label: '总览'),
+            NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book_rounded), label: '书架'),
+            NavigationDestination(icon: Icon(Icons.schedule_outlined), selectedIcon: Icon(Icons.schedule_rounded), label: '排程'),
+            NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: '我的'),
+          ],
+        ),
       ),
     );
   }

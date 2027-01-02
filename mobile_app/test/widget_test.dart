@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wxread_auto/core/theme.dart';
 import 'package:wxread_auto/main.dart';
 import 'package:wxread_auto/models/models.dart';
 import 'package:wxread_auto/state/app_store.dart';
 import 'package:wxread_auto/widgets/dual_ring_gauge.dart';
 import 'package:wxread_auto/widgets/gantt_timeline_24h.dart';
+import 'package:wxread_auto/widgets/live_reading_dock.dart';
 import 'package:wxread_auto/widgets/motion.dart';
 import 'package:wxread_auto/widgets/permission_onboarding_sheet.dart';
 
@@ -24,26 +26,62 @@ void main() {
     store.dispose();
   });
 
-  testWidgets('DualRingGauge, GanttTimeline24h, and DashboardSkeleton render without error', (tester) async {
+  testWidgets('DualRingGauge adapts cleanly in both light and dark Linear themes', (tester) async {
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: const Scaffold(
+            body: Column(
+              children: [
+                DualRingGauge(outerProgress: 0.72, innerProgress: 0.5),
+                GanttTimeline24h(
+                  allowedSlots: [TimeSlot(label: '夜间', start: '00:30', end: '07:30')],
+                  dndSlots: [TimeSlot(label: '晚间', start: '19:00', end: '23:59')],
+                  slices: [SmartSlice(bookTitle: '测试书', plannedMinutes: 30, startMinute: 60, endMinute: 90)],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('72%'), findsOneWidget);
+      expect(find.text('12:00'), findsOneWidget);
+    }
+  });
+
+  testWidgets('LiveReadingDock renders active running task without rebuilding parent', (tester) async {
+    final store = AppStore();
+    store.dashboard = const DashboardData(
+      runningTasks: [
+        TaskItem(
+          id: 7,
+          bookId: '33000101',
+          bookTitle: '三体全集',
+          targetMinutes: 45,
+          elapsedSeconds: 320,
+          status: 'running',
+          statusLabel: '刷读中',
+        ),
+      ],
+    );
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
+        theme: AppTheme.light(),
         home: Scaffold(
-          body: Column(
-            children: [
-              DualRingGauge(outerProgress: 0.72, innerProgress: 0.5),
-              GanttTimeline24h(
-                allowedSlots: [TimeSlot(label: '夜间', start: '00:30', end: '07:30')],
-                dndSlots: [TimeSlot(label: '晚间', start: '19:00', end: '23:59')],
-                slices: [SmartSlice(bookTitle: '测试书', plannedMinutes: 30, startMinute: 60, endMinute: 90)],
-              ),
-            ],
+          body: LiveReadingDock(
+            store: store,
+            onJumpDashboard: () {},
+            onOpenPauseSheet: () {},
           ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    expect(find.text('72%'), findsOneWidget);
-    expect(find.text('12:00'), findsOneWidget);
+    await tester.pump();
+    expect(find.text('三体全集'), findsOneWidget);
+    expect(find.text('5分20秒 / 45m'), findsOneWidget);
+    store.dispose();
   });
 
   testWidgets('PauseDurationSheet selects chosen pause duration', (tester) async {

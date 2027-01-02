@@ -12,3 +12,8 @@ start.ps1
 start.sh
 README.md
 LICENSE
+node_modules/
+**/node_modules/
+frontend/dist/
+mobile_app/
+*.apk

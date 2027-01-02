@@ -16,7 +16,7 @@ class PlannerPage extends StatefulWidget {
 }
 
 class _PlannerPageState extends State<PlannerPage> {
-  int _segment = 0; // 0 = Auto Schedule, 1 = Task List
+  int _segment = 0;
 
   Future<void> _applyPreset(String key) async {
     HapticFeedback.selectionClick();
@@ -30,11 +30,17 @@ class _PlannerPageState extends State<PlannerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final primaryCol = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
+    final dangerCol = isDark ? AppColors.darkDanger : AppColors.lightDanger;
+
     final sp = widget.store.smartPlan ?? const SmartPlanData();
     return RefreshIndicator(
       onRefresh: widget.store.refreshTasksAndSmartPlan,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
           SegmentedButton<int>(
             segments: [
@@ -57,10 +63,10 @@ class _PlannerPageState extends State<PlannerPage> {
                   children: [
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('启用多书每日自动排程', style: TextStyle(fontWeight: FontWeight.w700)),
+                      title: const Text('启用多书每日自动排程', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
                       subtitle: Text(
                         '今日目标 ${sp.dailyBudgetMinutes} 分钟 · 已安排 ${sp.allocatedMinutes} 分钟',
-                        style: tabularText.copyWith(fontSize: 12),
+                        style: tabularText.copyWith(fontSize: 12, color: muted),
                       ),
                       value: sp.enabled,
                       onChanged: (v) async {
@@ -69,7 +75,7 @@ class _PlannerPageState extends State<PlannerPage> {
                         await widget.store.refreshTasksAndSmartPlan();
                       },
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -119,13 +125,9 @@ class _PlannerPageState extends State<PlannerPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('24 小时阅读与免打扰时间轴', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    const Text('24 小时阅读与免打扰时间轴', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                     const SizedBox(height: 10),
-                    GanttTimeline24h(
-                      allowedSlots: sp.slots,
-                      dndSlots: sp.guard.dndSlots,
-                      slices: sp.slices,
-                    ),
+                    GanttTimeline24h(allowedSlots: sp.slots, dndSlots: sp.guard.dndSlots, slices: sp.slices),
                   ],
                 ),
               ),
@@ -136,30 +138,33 @@ class _PlannerPageState extends State<PlannerPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('今日阅读时段', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    const Text('今日阅读时段', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                     const SizedBox(height: 6),
                     if (sp.slices.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: Text('暂无今日安排，请切换至「单书计划」编辑勾选加入自动排程', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text('暂无今日安排，可在「单书计划」直接点亮自动排程加入', style: TextStyle(color: muted, fontSize: 12.5)),
                       )
                     else
                       ...sp.slices.map((sl) {
-                        final tStr = sl.plannedStartAt.length >= 16 ? sl.plannedStartAt.substring(11, 16) : '--:--';
-                        return ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('$tStr · ${sl.bookTitle}', style: tabularText.copyWith(fontWeight: FontWeight.w600, fontSize: 13)),
-                          subtitle: Text('${sl.plannedMinutes} 分钟 · ${sl.slotLabel} · ${sl.statusLabel}', style: const TextStyle(fontSize: 12)),
-                          trailing: sl.id > 0 && sl.status == 'pending'
-                              ? TextButton(
-                                  onPressed: () async {
-                                    await widget.store.api.skipSlice(sl.id);
-                                    await widget.store.refreshTasksAndSmartPlan();
-                                  },
-                                  child: const Text('跳过'),
-                                )
-                              : null,
+                        final tStr = sl.plannedStartAt.length >= 16 ? sl.plannedStartAt.substring(11, 16) : '-';
+                        return Container(
+                          decoration: BoxDecoration(border: Border(top: BorderSide(color: borderCol))),
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('$tStr · ${sl.bookTitle}', style: tabularText.copyWith(fontWeight: FontWeight.w500, fontSize: 13)),
+                            subtitle: Text('${sl.plannedMinutes} 分钟 · ${sl.slotLabel} (${sl.statusLabel})', style: TextStyle(fontSize: 11.5, color: muted)),
+                            trailing: sl.id > 0 && sl.status == 'pending'
+                                ? TextButton(
+                                    onPressed: () async {
+                                      await widget.store.api.skipSlice(sl.id);
+                                      await widget.store.refreshTasksAndSmartPlan();
+                                    },
+                                    child: const Text('跳过', style: TextStyle(fontSize: 12)),
+                                  )
+                                : null,
+                          ),
                         );
                       }),
                   ],
@@ -168,10 +173,10 @@ class _PlannerPageState extends State<PlannerPage> {
             ),
           ] else ...[
             if (widget.store.tasks.isEmpty)
-              const Card(
+              Card(
                 child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: Text('暂无阅读计划，请前往「书架」选书创建', style: TextStyle(color: Colors.grey))),
+                  padding: const EdgeInsets.all(24),
+                  child: Center(child: Text('暂无阅读计划，请前往「书架」选书创建', style: TextStyle(color: muted))),
                 ),
               )
             else
@@ -183,35 +188,74 @@ class _PlannerPageState extends State<PlannerPage> {
                         children: [
                           Row(
                             children: [
-                              Expanded(child: Text(t.bookTitle, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
-                              if (t.inSmartPlan)
-                                const Padding(
-                                  padding: EdgeInsets.only(right: 6),
-                                  child: Chip(label: Text('自动排程', style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
+                              Expanded(child: Text(t.bookTitle, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5))),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  color: primaryCol.withValues(alpha: 0.12),
                                 ),
-                              Chip(label: Text(t.statusLabel, style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                                child: Text(t.statusLabel, style: TextStyle(fontSize: 11, color: primaryCol, fontWeight: FontWeight.w600)),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${t.targetMinutes} 分钟 · ${t.wordsPerHour.toStringAsFixed(1)} 万字/时 · 进度 ${t.progressPct.toStringAsFixed(1)}% · ${fmtWords(t.totalWords)}',
-                            style: tabularText.copyWith(fontSize: 12, color: Colors.grey),
+                            '${t.targetMinutes} 分钟 · ${fmtWords(t.totalWords)} (${t.progressPct.toStringAsFixed(1)}%)',
+                            style: tabularText.copyWith(fontSize: 12, color: muted),
+                          ),
+                          const SizedBox(height: 10),
+                          // Inline speed pills + auto-schedule & enable quick toggles
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              ...[4.0, 8.0, 12.0].map((sp) {
+                                final sel = (t.wordsPerHour - sp).abs() < 0.2;
+                                return ChoiceChip(
+                                  label: Text('${sp.toInt()}万/时', style: const TextStyle(fontSize: 11)),
+                                  visualDensity: VisualDensity.compact,
+                                  selected: sel,
+                                  onSelected: (_) {
+                                    HapticFeedback.selectionClick();
+                                    widget.store.patchTaskInline(t.id, {'words_per_hour': sp});
+                                  },
+                                );
+                              }),
+                              FilterChip(
+                                label: Text(t.inSmartPlan ? '已入自动排程' : '+ 自动排程', style: const TextStyle(fontSize: 11)),
+                                visualDensity: VisualDensity.compact,
+                                selected: t.inSmartPlan,
+                                onSelected: (v) {
+                                  HapticFeedback.selectionClick();
+                                  widget.store.patchTaskInline(t.id, {'in_smart_plan': v});
+                                },
+                              ),
+                              FilterChip(
+                                label: Text(t.enabled ? '定时已启' : '定时已停', style: const TextStyle(fontSize: 11)),
+                                visualDensity: VisualDensity.compact,
+                                selected: t.enabled,
+                                onSelected: (v) {
+                                  HapticFeedback.selectionClick();
+                                  widget.store.patchTaskInline(t.id, {'enabled': v});
+                                },
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 10),
                           Row(
                             children: [
-                              FilledButton.tonal(
+                              FilledButton(
                                 style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
                                 onPressed: () async {
                                   HapticFeedback.lightImpact();
                                   if (t.isActive) {
-                                    await widget.store.api.stopTask(t.id);
+                                    await widget.store.stopTaskOptimistic(t.id);
                                   } else {
-                                    await widget.store.api.startTask(t.id);
+                                    await widget.store.quickResumeTask(t);
                                   }
-                                  await widget.store.refreshAll();
                                 },
-                                child: Text(t.isActive ? '停止' : '立即刷'),
+                                child: Text(t.isActive ? '停止' : '立即刷', style: const TextStyle(fontSize: 12)),
                               ),
                               const SizedBox(width: 8),
                               OutlinedButton(
@@ -227,11 +271,11 @@ class _PlannerPageState extends State<PlannerPage> {
                                     existingTask: t,
                                   ),
                                 ),
-                                child: const Text('编辑'),
+                                child: const Text('编辑', style: TextStyle(fontSize: 12)),
                               ),
                               const Spacer(),
                               IconButton(
-                                icon: const Icon(Icons.delete_outline, color: AppColors.lightDanger),
+                                icon: Icon(Icons.delete_outline, color: dangerCol, size: 20),
                                 onPressed: () async {
                                   await widget.store.api.deleteTask(t.id);
                                   await widget.store.refreshTasksAndSmartPlan();
