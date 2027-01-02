@@ -150,22 +150,39 @@ class _HomeShellState extends State<HomeShell> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: ActionChip(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-              backgroundColor: isMuted ? warnCol.withValues(alpha: 0.14) : null,
-              side: BorderSide(color: isMuted ? warnCol.withValues(alpha: 0.45) : borderCol),
-              avatar: Icon(
-                isMuted
-                    ? Icons.play_arrow_rounded
-                    : (isYield ? Icons.pause_circle_filled_rounded : Icons.pause_rounded),
-                size: 16,
-                color: isMuted || isYield ? warnCol : okCol,
+            child: Material(
+              color: isMuted ? warnCol.withValues(alpha: 0.14) : Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+                side: BorderSide(color: isMuted ? warnCol.withValues(alpha: 0.45) : borderCol),
               ),
-              label: Text(
-                isMuted ? '已暂停 · 恢复' : '暂停挂机',
-                style: TextStyle(fontSize: 12, fontWeight: isMuted ? FontWeight.w600 : FontWeight.w500),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _handlePauseOrResume(isMuted),
+                child: SizedBox(
+                  height: 30,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isMuted
+                              ? Icons.play_arrow_rounded
+                              : (isYield ? Icons.pause_circle_filled_rounded : Icons.pause_rounded),
+                          size: 14,
+                          color: isMuted || isYield ? warnCol : okCol,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          isMuted ? '恢复挂机' : '暂停挂机',
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              onPressed: () => _handlePauseOrResume(isMuted),
             ),
           ),
           IconButton(

@@ -281,6 +281,8 @@ class AppStore extends ChangeNotifier {
         booksCount: d.booksCount,
         serverTimeMs: d.serverTimeMs,
         runningTasks: d.runningTasks,
+        progressBooks: d.progressBooks,
+        idleRandom: d.idleRandom,
         recentLogs: d.recentLogs,
         guard: g,
         smartPlanToday: d.smartPlanToday,
@@ -300,7 +302,13 @@ class AppStore extends ChangeNotifier {
         if (ev.name == 'guard_state' && dashboard != null) {
           dashboard = _copyDashWithGuard(dashboard!, GuardState.fromJson(ev.data));
           notifyListeners();
-        } else if (ev.name == 'task_heartbeat' || ev.name == 'task_status' || ev.name == 'slice_update') {
+        } else if (ev.name == 'shelf_updated') {
+          refreshBooks().catchError((_) {});
+        } else if (ev.name == 'book_updated') {
+          refreshDashboard().catchError((_) {});
+          refreshBooks().catchError((_) {});
+          refreshTasksAndSmartPlan().catchError((_) {});
+        } else if (ev.name == 'task_heartbeat' || ev.name == 'dashboard_tick' || ev.name == 'task_update' || ev.name == 'task_status' || ev.name == 'slice_update') {
           refreshDashboard().catchError((_) {});
           refreshTasksAndSmartPlan().catchError((_) {});
         }
@@ -487,6 +495,8 @@ class AppStore extends ChangeNotifier {
         booksCount: prev.booksCount,
         serverTimeMs: prev.serverTimeMs,
         runningTasks: prev.runningTasks.where((t) => t.id != taskId).toList(),
+        progressBooks: prev.progressBooks,
+        idleRandom: prev.idleRandom,
         recentLogs: prev.recentLogs,
         guard: prev.guard,
         smartPlanToday: prev.smartPlanToday,
@@ -533,6 +543,25 @@ class AppStore extends ChangeNotifier {
     await api.startTask(task.id);
     await refreshAll();
   }
+
+  Future<void> startTaskById(int taskId) async {
+    await api.startTask(taskId);
+    await refreshAll();
+  }
+
+  Future<Map<String, dynamic>> markBookFinished(String bookId, {required bool finished, bool syncOfficial = true}) async {
+    final res = await api.markBookFinished(bookId, finished: finished, syncOfficial: syncOfficial);
+    await refreshAll();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> updateIdleRandom({bool? enabled, double? dailyHours, bool reshuffle = false}) async {
+    final res = await api.updateIdleRandom(enabled: enabled, dailyHours: dailyHours, reshuffle: reshuffle);
+    await Future.wait([refreshDashboard(), refreshTasksAndSmartPlan()]);
+    return res;
+  }
+
+  Future<BookDetailData> fetchBookDetail(String bookId) => api.fetchBookDetail(bookId);
 
   Future<void> refreshPermissions() async {
     permStatus = await NativeGuardBridge.getPermissionStatus();

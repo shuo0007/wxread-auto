@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { DownloadSimple, Trash } from '@phosphor-icons/react';
 import { api, downloadProtectedFile } from '../lib/api';
-import { fmtSec, fmtShortTime } from '../lib/format';
+import { fmtSecHours, fmtShortTime, fmtWords } from '../lib/format';
 import { queryKeys } from '../lib/queryClient';
 import { useToast } from '../lib/toast';
 import { StatusBadge } from '../components/StatusBadge';
@@ -18,7 +18,7 @@ const FILTERS = [
   ['interrupted', '已中断'],
 ] as const;
 
-export default function LogsPage() {
+export default function LogsPage({ onOpenBookDetail }: { onOpenBookDetail?: (bookId: string) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const parentRef = useRef<HTMLDivElement>(null);
@@ -114,31 +114,34 @@ export default function LogsPage() {
             {rowVirtualizer.getVirtualItems().map((vRow) => {
               const l = logs[vRow.index];
               return (
-                <div
-                  key={l.id}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    height: `${vRow.size}px`,
-                    transform: `translateY(${vRow.start}px)`,
-                    borderBottom: vRow.index === logs.length - 1 ? 'none' : '1px solid var(--border-hairline)',
-                  }}
-                  className="flex items-center justify-between gap-3 px-4"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-[13.5px] font-medium">{l.book_title || l.book_id}</div>
-                    <div className="font-mono-num truncate text-[11.5px]" style={{ color: 'var(--ink-tertiary)' }}>
-                      {fmtShortTime(l.started_at)}
-                      {l.error_msg ? ` · ${l.error_msg}` : ''}
+                  <div
+                    key={l.id}
+                    onClick={() => l.book_id && onOpenBookDetail?.(l.book_id)}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      height: `${vRow.size}px`,
+                      transform: `translateY(${vRow.start}px)`,
+                      borderBottom: vRow.index === logs.length - 1 ? 'none' : '1px solid var(--border-hairline)',
+                    }}
+                    className="flex cursor-pointer items-center justify-between gap-3 px-4 hover:bg-[var(--bg-subtle)]"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-[13.5px] font-medium">{l.book_title || l.book_id}</div>
+                      <div className="font-mono-num truncate text-[11.5px]" style={{ color: 'var(--ink-tertiary)' }}>
+                        {fmtShortTime(l.started_at)}
+                        {l.trigger_source_label ? ` · ${l.trigger_source_label}` : ''}
+                        {l.words_advanced ? ` · +${fmtWords(l.words_advanced)}` : ''}
+                        {l.error_msg ? ` · ${l.error_msg}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="font-mono-num text-[12.5px] font-medium">{fmtSecHours(l.actual_seconds)}</span>
+                      <StatusBadge status={l.status} fallback={l.status_label} />
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="font-mono-num text-[12.5px] font-medium">{fmtSec(l.actual_seconds)}</span>
-                    <StatusBadge status={l.status} fallback={l.status_label} />
-                  </div>
-                </div>
               );
             })}
           </div>

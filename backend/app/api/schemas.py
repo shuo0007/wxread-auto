@@ -17,7 +17,7 @@ class TaskCreateReq(BaseModel):
     book_id: str
     book_title: str = ""
     mode: str = "duration"
-    target_minutes: int = Field(default=30, ge=1, le=600)
+    target_minutes: int = Field(default=30, ge=1, le=720)
     schedule_type: str = "daily"
     cron_expr: str = "0 8 * * *"
     run_at: str = ""
@@ -36,7 +36,7 @@ class TaskCreateReq(BaseModel):
 
 
 class TaskUpdateReq(BaseModel):
-    target_minutes: int | None = Field(default=None, ge=1, le=600)
+    target_minutes: int | None = Field(default=None, ge=1, le=720)
     schedule_type: str | None = None
     cron_expr: str | None = None
     run_at: str | None = None
@@ -65,6 +65,17 @@ class BookEstimateReq(BaseModel):
     target_finish_days: int | None = Field(default=None, ge=1, le=3650)
     daily_minutes: int | None = Field(default=None, ge=5, le=1440)
     target_total_hours: float | None = Field(default=None, gt=0.0, le=20000.0)
+
+
+class BookMarkFinishReq(BaseModel):
+    finished: bool = True
+    sync_official: bool = True
+
+
+class IdleRandomReq(BaseModel):
+    enabled: bool | None = None
+    daily_hours: float | None = Field(default=None, ge=0.25, le=18.0)
+    reshuffle: bool = False
 
 
 class TimeSlotSchema(BaseModel):

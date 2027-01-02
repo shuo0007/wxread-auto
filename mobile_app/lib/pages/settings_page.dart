@@ -124,6 +124,15 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                       await NativeGuardBridge.openUsageSettings();
                     },
                   ),
+                  _permRow(
+                    granted: p.accessibilityEnabled,
+                    okCol: okCol,
+                    warnCol: muted,
+                    title: '极速无障碍增强（可选 · 0秒切入识别）',
+                    onTap: () async {
+                      await NativeGuardBridge.openAccessibilitySettings();
+                    },
+                  ),
                   if (!p.allGranted) ...[
                     const SizedBox(height: 8),
                     SizedBox(

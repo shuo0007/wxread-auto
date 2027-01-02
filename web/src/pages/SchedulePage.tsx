@@ -10,7 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import type { SmartPlanData, TaskItem, TimeSlot } from '../types/api';
 import { api } from '../lib/api';
-import { fmtCountdown, fmtCronLabel, fmtEta, fmtShortTime, fmtWords, isTaskActive } from '../lib/format';
+import { fmtCountdown, fmtCronLabel, fmtDurationHours, fmtEta, fmtShortTime, fmtWords, isTaskActive } from '../lib/format';
 import { queryKeys } from '../lib/queryClient';
 import { useToast } from '../lib/toast';
 import { GanttTimeline24h } from '../components/GanttTimeline24h';
@@ -248,7 +248,7 @@ export default function SchedulePage({
               <div>
                 <h2 className="m-0 text-[14.5px] font-semibold">多书每日自动排程</h2>
                 <p className="mt-0.5 mb-0 text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-                  今日目标 {smartPlan.preview?.budget_minutes || budget} 分钟 · 已安排 {smartPlan.preview?.allocated_minutes || 0} 分钟
+                  今日目标 {fmtDurationHours(smartPlan.preview?.budget_minutes || budget)} · 已安排 {fmtDurationHours(smartPlan.preview?.allocated_minutes || 0)}
                 </p>
               </div>
               <label className="flex cursor-pointer items-center gap-2 text-[13px] font-medium">
@@ -304,9 +304,10 @@ export default function SchedulePage({
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <section className="surface space-y-3 p-4">
               <h3 className="m-0 text-[13.5px] font-semibold">分配策略与每日配额</h3>
-              <div className="grid grid-cols-3 gap-1 rounded-lg p-1" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <div className="grid grid-cols-4 gap-1 rounded-lg p-1" style={{ backgroundColor: 'var(--bg-subtle)' }}>
                 {(
                   [
+                    ['idle_random', '空闲随机'],
                     ['deadline', '截止冲刺'],
                     ['weighted', '权重比例'],
                     ['sequential', '顺序逐本'],
@@ -329,15 +330,31 @@ export default function SchedulePage({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="mb-1 block text-[11.5px]" style={{ color: 'var(--ink-secondary)' }}>
-                    每日目标（分钟）
+                    每日目标（小时）
                   </label>
-                  <input type="number" min={15} max={1080} value={budget} onChange={(e) => setBudget(Number(e.target.value || 120))} className="ctrl-input font-mono-num" />
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0.5}
+                    max={18}
+                    value={Number((budget / 60).toFixed(1))}
+                    onChange={(e) => setBudget(Math.max(15, Math.min(1080, Math.round(Number(e.target.value || 2) * 60))))}
+                    className="ctrl-input font-mono-num"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11.5px]" style={{ color: 'var(--ink-secondary)' }}>
-                    每日上限（0不限）
+                    每日上限（小时，0不限）
                   </label>
-                  <input type="number" min={0} max={1440} value={hardCap} onChange={(e) => setHardCap(Number(e.target.value || 0))} className="ctrl-input font-mono-num" />
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={24}
+                    value={Number((hardCap / 60).toFixed(1))}
+                    onChange={(e) => setHardCap(Math.max(0, Math.min(1440, Math.round(Number(e.target.value || 0) * 60))))}
+                    className="ctrl-input font-mono-num"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11.5px]" style={{ color: 'var(--ink-secondary)' }}>
@@ -492,7 +509,7 @@ export default function SchedulePage({
                         {sl.book_title}
                       </div>
                       <div className="font-mono-num text-[11.5px]" style={{ color: 'var(--ink-tertiary)' }}>
-                        {sl.planned_minutes} 分钟 · {sl.slot_label || '阅读时段'}
+                        {fmtDurationHours(sl.planned_minutes)} · {sl.slot_label || '阅读时段'}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -533,7 +550,7 @@ export default function SchedulePage({
                       <td className="font-mono-num px-3 py-2.5">{fmtWords(b.total_words)}</td>
                       <td className="font-mono-num px-3 py-2.5">{Number(b.progress_pct || 0).toFixed(1)}%</td>
                       <td className="font-mono-num px-3 py-2.5">{Number(b.words_per_hour || 4).toFixed(1)} 万/时</td>
-                      <td className="font-mono-num px-3 py-2.5">{b.today_allocated_minutes} 分钟</td>
+                      <td className="font-mono-num px-3 py-2.5">{fmtDurationHours(b.today_allocated_minutes)}</td>
                       <td className="font-mono-num px-4 py-2.5" style={{ color: 'var(--ink-secondary)' }}>
                         {fmtEta(b.remaining_hours, b.remaining_days, b.eta_date)}
                       </td>
@@ -571,7 +588,7 @@ export default function SchedulePage({
                           <StatusBadge status={t.status} fallback={t.status_label} />
                         </div>
                         <div className="font-mono-num mt-0.5 text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-                          {t.target_minutes} 分钟 · {fmtCronLabel(t)} ({enabled ? fmtCountdown(t.next_run_at) : '已停用'})
+                          单次 {fmtDurationHours(t.target_minutes)} · {fmtCronLabel(t)} ({enabled ? fmtCountdown(t.next_run_at) : '已停用'})
                         </div>
                         {t.last_error && (
                           <div className="mt-1 text-[11.5px]" style={{ color: 'var(--danger)' }}>

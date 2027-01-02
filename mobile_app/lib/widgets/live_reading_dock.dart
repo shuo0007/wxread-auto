@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/theme.dart';
+import '../models/models.dart';
 import '../state/app_store.dart';
 import 'motion.dart';
 
@@ -84,7 +85,7 @@ class LiveReadingDock extends StatelessWidget {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                isYield ? '手读暂停中' : '${(live ~/ 60)}分${live % 60}秒 / ${task.targetMinutes}m',
+                                isYield ? '手读暂停中' : '${fmtSec(live)} / ${fmtDurationHours(task.targetMinutes)}',
                                 style: tabularText.copyWith(
                                   fontSize: 11.5,
                                   color: isDark ? AppColors.darkMuted : AppColors.lightMuted,

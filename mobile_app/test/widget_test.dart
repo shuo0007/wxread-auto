@@ -80,8 +80,42 @@ void main() {
     );
     await tester.pump();
     expect(find.text('三体全集'), findsOneWidget);
-    expect(find.text('5分20秒 / 45m'), findsOneWidget);
+    expect(find.text('5分20秒 / 0.8h'), findsOneWidget);
     store.dispose();
+  });
+
+  test('Hours formatters and v3.1 models parse cleanly', () {
+    expect(fmtHoursBar(0), '0');
+    expect(fmtHoursBar(795 * 60), '13.3h');
+    expect(fmtHoursBar(608 * 60), '10.1h');
+    expect(fmtDurationHours(300), '5h');
+    expect(fmtDurationHours(90), '1.5h');
+
+    final det = BookDetailData.fromJson({
+      'book': {'book_id': '32088687', 'title': '蛊真人', 'total_words': 7337000, 'progress_pct': 8.8, 'is_finished': 0},
+      'summary': {'total_seconds': 18000, 'total_sessions': 2, 'total_words_advanced': 200000, 'cloud_reading_seconds': 36000, 'remaining_hours': 167.2},
+      'logs': [
+        {
+          'id': 1,
+          'book_id': '32088687',
+          'book_title': '蛊真人',
+          'started_at': '2027-01-02T00:30:00+08:00',
+          'ended_at': '2027-01-02T05:30:00+08:00',
+          'actual_seconds': 18000,
+          'rounds': 600,
+          'status': 'completed',
+          'start_chapter_idx': 120,
+          'end_chapter_idx': 185,
+          'words_advanced': 200000,
+          'words_per_hour': 4.0,
+          'trigger_source': 'idle_random',
+        },
+      ],
+    });
+    expect(det.book.totalWords, 7337000);
+    expect(det.logs.first.startChapterIdx, 120);
+    expect(det.logs.first.endChapterIdx, 185);
+    expect(det.logs.first.triggerSourceLabel, '空闲随机');
   });
 
   testWidgets('PauseDurationSheet selects chosen pause duration', (tester) async {

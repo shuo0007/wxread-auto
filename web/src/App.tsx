@@ -34,7 +34,9 @@ import { LoginPage } from './pages/LoginPage';
 import { LiveReadingDock } from './components/LiveReadingDock';
 import { PauseDurationSheet } from './components/PauseDurationMenu';
 import { BookConfigSheet, type BookConfigTarget } from './components/BookConfigSheet';
+import { BookDetailDrawer } from './components/BookDetailDrawer';
 import { QrLoginModal } from './components/QrLoginModal';
+import { fmtDurationHours } from './lib/format';
 import { DashboardSkeleton } from './components/Skeletons';
 import type { NavTab } from './components/CommandPalette';
 
@@ -67,6 +69,7 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
   const [pauseOpen, setPauseOpen] = useState(false);
   const [qrState, setQrState] = useState<{ open: boolean; reauth: boolean }>({ open: false, reauth: false });
   const [configTarget, setConfigTarget] = useState<BookConfigTarget | null>(null);
+  const [detailBookId, setDetailBookId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [syncingTop, setSyncingTop] = useState(false);
 
@@ -225,7 +228,7 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
                 className="font-mono-num hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex"
                 style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--ink-secondary)' }}
               >
-                目标 {dash.daily_goal_minutes} 分钟
+                目标 {fmtDurationHours(dash.daily_goal_minutes)}
               </span>
             )}
           </div>
@@ -324,7 +327,7 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
                 onStartTask={(id) => startTask.mutate(id)}
                 onStopTask={(id) => stopTask.mutate(id)}
                 onQuickStartBook={(b) => quickStartBook.mutate(b)}
-                onOpenPause={() => setPauseOpen(true)}
+                onOpenBookDetail={(bid) => setDetailBookId(bid)}
                 onResume={() => resumeMutation.mutate()}
                 onProbe={() => probeMutation.mutate()}
                 probing={probeMutation.isPending}
@@ -337,6 +340,7 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
                 loading={booksQ.isLoading}
                 onQuickStart={(b) => quickStartBook.mutate(b)}
                 onConfigure={(b) => setConfigTarget({ book: b, runImmediately: true })}
+                onOpenDetail={(bid) => setDetailBookId(bid)}
               />
             )}
             {tab === 'schedule' && (
@@ -352,7 +356,7 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
                 onGoShelf={() => setTab('shelf')}
               />
             )}
-            {tab === 'logs' && <LogsPage />}
+            {tab === 'logs' && <LogsPage onOpenBookDetail={(bid) => setDetailBookId(bid)} />}
             {tab === 'settings' && (
               <SettingsPage
                 dashboard={dash}
@@ -419,6 +423,13 @@ function WorkspaceShell({ token, onLoggedOut }: { token: string; onLoggedOut: ()
         onSaved={(started) => {
           if (started) setTab('dashboard');
         }}
+      />
+
+      <BookDetailDrawer
+        bookId={detailBookId}
+        onClose={() => setDetailBookId(null)}
+        onQuickStart={(b) => quickStartBook.mutate(b)}
+        onConfigure={(b, existing) => setConfigTarget(existing ? { task: existing, book: b } : { book: b, runImmediately: true })}
       />
 
       <QrLoginModal

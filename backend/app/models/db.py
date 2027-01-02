@@ -95,7 +95,15 @@ CREATE TABLE IF NOT EXISTS run_logs (
     actual_seconds INTEGER NOT NULL DEFAULT 0,
     rounds INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'running',
-    error_msg TEXT DEFAULT ''
+    error_msg TEXT DEFAULT '',
+    start_chapter_idx INTEGER NOT NULL DEFAULT 0,
+    end_chapter_idx INTEGER NOT NULL DEFAULT 0,
+    end_chapter_title TEXT NOT NULL DEFAULT '',
+    start_progress_pct REAL NOT NULL DEFAULT 0.0,
+    end_progress_pct REAL NOT NULL DEFAULT 0.0,
+    words_advanced INTEGER NOT NULL DEFAULT 0,
+    words_per_hour REAL NOT NULL DEFAULT 0.0,
+    trigger_source TEXT NOT NULL DEFAULT 'manual'
 );
 
 CREATE TABLE IF NOT EXISTS daily_allocations (
@@ -131,6 +139,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON read_tasks(status);
 CREATE INDEX IF NOT EXISTS idx_logs_started_at ON run_logs(started_at);
+CREATE INDEX IF NOT EXISTS idx_logs_book_id ON run_logs(book_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_books_account ON books_cache(account_id);
 CREATE INDEX IF NOT EXISTS idx_alloc_date ON daily_allocations(plan_date);
 CREATE INDEX IF NOT EXISTS idx_chapter_cache_at ON chapter_text_cache(cached_at);
@@ -161,6 +170,16 @@ _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("words_read_total", "INTEGER NOT NULL DEFAULT 0"),
         ("progress_pct", "REAL NOT NULL DEFAULT 0.0"),
         ("yield_remaining_seconds", "INTEGER NOT NULL DEFAULT 0"),
+    ],
+    "run_logs": [
+        ("start_chapter_idx", "INTEGER NOT NULL DEFAULT 0"),
+        ("end_chapter_idx", "INTEGER NOT NULL DEFAULT 0"),
+        ("end_chapter_title", "TEXT NOT NULL DEFAULT ''"),
+        ("start_progress_pct", "REAL NOT NULL DEFAULT 0.0"),
+        ("end_progress_pct", "REAL NOT NULL DEFAULT 0.0"),
+        ("words_advanced", "INTEGER NOT NULL DEFAULT 0"),
+        ("words_per_hour", "REAL NOT NULL DEFAULT 0.0"),
+        ("trigger_source", "TEXT NOT NULL DEFAULT 'manual'"),
     ],
 }
 

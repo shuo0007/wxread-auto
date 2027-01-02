@@ -2,26 +2,44 @@
 
 <img src="docs/brand-icon.png" alt="wxread-auto brand icon" width="96" height="96" />
 
-# wxread-auto v3.0
+# wxread-auto v3.1
 
-**微信读书刷时长助你成为霸榜“大佬”：微信读书自动阅读、700 万字控速推进、手机阅读自动检测与多书自动排程全栈平台（React 19 精密极简 Web 工作台 + Flutter Android 原生 App）**
+**微信读书刷时长助你成为霸榜“大佬”：微信读书自动阅读、主页空闲随机模式、700 万字自动测字控速、高灵敏手机阅读检测与单书详细刷读记录全栈平台（React 19 精密极简 Web 工作台 + Flutter Android 原生 App）**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg)](backend/requirements.txt)
 [![React 19 + Vite 6](https://img.shields.io/badge/Web-React%2019%20%2B%20Tailwind%20v4-2563EB.svg)](web/)
 [![Node 20 VM](https://img.shields.io/badge/WRPA-Node%2020%20VM-339933.svg)](wrpa_sidecar/server.js)
-[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v3.0%20APK-02569B.svg)](mobile_app/)
+[![Flutter Android](https://img.shields.io/badge/Android-Flutter%20v3.1%20APK-02569B.svg)](mobile_app/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Multi--Stage%20Ready-2496ED.svg)](docker-compose.yml)
 
-**Linear / Vercel 级精密极简重构 · 三端原生体验同步 · 工业级前端缓存与零闪烁更新 · 700 万字精准控速 · 手机阅读自动暂停 · 24h 自动排程**
+**主页空闲随机随刷 · 全站统一小时制 · 自动字数展示 · 刷书进度长按标已读完 · 书架点看详细刷读记录 · 0.8s + 可选无障碍高灵敏安卓守护**
 
-[v3.0 旗舰重构亮点](#v30-精密极简重构与工业级性能) | [核心引擎能力](#核心引擎能力) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
+[v3.1 全面优化亮点](#v31-全端体验升级与核心修复) | [核心引擎能力](#核心引擎能力) | [界面预览](#双主题界面与核心功能预览) | [Flutter Android 原生 App](#flutter-android-原生伴侣客户端) | [Docker 部署](#docker-一键部署推荐) | [系统架构](#系统架构示意图) | [常见问题](#常见问题-faq)
 
 </div>
 
 ---
 
 **wxread-auto**（微信读书刷时长助你成为霸榜“大佬”）是一款面向服务器、VPS、NAS（群晖 / 威联通 / Unraid）与 Android 手机打造的**微信读书自动阅读与精细化排程平台**。后端内置 **Node 20 V8 VM 协议签名沙箱**、**SQLite WAL 持久连接池**、**HTTP/2 共享长连接客户端**与 **SSE 实时同步引擎**；前端于 **v3.0** 全面升级为 **React 19 + Vite 6 + Tailwind CSS v4 + TanStack Query/Virtual** 精密极简工作台，并与 **Flutter Android 原生 App** 保持统一设计语言与毫秒级数据同步，部署后同时提供 **桌面端工作台（`:26881`）**、**移动端纯触控 Web（`:26880`）** 以及 **Android 原生客户端**。
+
+---
+
+## v3.1 全端体验升级与核心修复
+
+1. **主页「空闲随机模式」一键开启**
+   - 直接在首页设定每日目标小时（`2h / 4h / 6h / 8h / 自定义`），自动聚合所有已建计划且未读完的书籍，按各自设定时长随机抽取并切分为自然片段（25~55 分钟），打散分布在空闲窗口中且片段间强制随机休息 15~45 分钟，配合免打扰与手机看书检测避让，绝不连轴硬刷，刷满当日小时数自动停手。
+2. **全站统一小时制与界面全面瘦身**
+   - 近 7 日趋势柱状图（`10.1h / 13.3h`）、单次刷读时长（`0.5h / 1h / 2h / 3h / 5h / 自定义最高 12h`）、每日阅读目标与安全上限统一采用小时单位；
+   - 精简顶栏胶囊、书架单行紧凑按钮与配置抽屉（高级选项默认折叠），修复免打扰时段误标为「手读暂停中」文案并移除冗余重复按钮。
+3. **主页「刷书进度」与长按设为已读完 + 书架「详细刷读记录」**
+   - 主页合并展示在刷与已建计划书籍的封面、进度条、当前章节与剩余小时；**长按进度卡**即可一键设为已读完（同步微信读书官方 `/web/book/markStatus` 并自动停刷该书计划）或取消已读完；
+   - 书架点击任意书籍直接打开 **「书籍详情与详细刷读记录」**，查看单书累计刷读小时、云端总时长、刷读次数及每次执行的日期时段、心跳轮次、起止章节、进度增量、推进字数、配速与触发来源。
+4. **自动字数补全（免手动测字数）与测字数 500 根治**
+   - 彻底修复 `analyze_book` 参数错配 500 问题与进度防归零保护；同步书架或服务启动时自动在后台静默补全每本书的真实字数并在书架直接显示，界面移除繁琐的手动「测字数」按钮。
+5. **Android 高灵敏前台检测与双通道实时通知（`v3.1.0`）**
+   - 升级 `WeReadDetectorHub` 状态机（亮屏 800ms 轮询、息屏休眠省电、独立网络线程自动重试、过滤微信读书内部切页 `ACTIVITY_PAUSED` 彻底消除误判抖动），并提供可选 **「极速无障碍增强（0ms 窗口包名识别，不读取屏幕内容）」**；
+   - 双通道通知：常驻守护条实时显示冷却倒计时与「立即恢复 / 暂停 1 小时」按钮，冷却到期自动切回待命态；状态切换时弹出 4.5 秒自动收起的高优确认横幅。
 
 ---
 

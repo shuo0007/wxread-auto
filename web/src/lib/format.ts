@@ -41,16 +41,41 @@ export function fmtSec(sec?: number | null): string {
 }
 
 export function fmtMinutes(sec?: number | null): string {
-  const m = Math.round(Math.max(0, Number(sec || 0)) / 60);
-  if (m >= 60) return `${(m / 60).toFixed(1)} 小时`;
-  return `${m} 分钟`;
+  const s = Math.max(0, Number(sec || 0));
+  if (s <= 0) return '0h';
+  const h = s / 3600;
+  if (h >= 1) return `${h.toFixed(1)} 小时`;
+  return `${Math.max(0.1, h).toFixed(1)} 小时`;
+}
+
+export function fmtHoursBar(sec?: number | null): string {
+  const s = Math.max(0, Number(sec || 0));
+  if (s <= 0) return '0';
+  const h = s / 3600;
+  if (h >= 0.1) return `${h.toFixed(1)}h`;
+  return '<0.1h';
+}
+
+export function fmtDurationHours(minutes?: number | null): string {
+  const m = Math.max(0, Number(minutes || 0));
+  if (m <= 0) return '0h';
+  const h = m / 60;
+  if (Math.abs(h - Math.round(h)) < 0.01) return `${Math.round(h)}h`;
+  return `${h.toFixed(1)}h`;
+}
+
+export function fmtSecHours(sec?: number | null): string {
+  const s = Math.max(0, Math.floor(Number(sec || 0)));
+  if (s <= 0) return '0h';
+  if (s < 60) return `${s}秒`;
+  return `${(s / 3600).toFixed(1)}小时`;
 }
 
 export function fmtWords(words?: number | null): string {
   const w = Math.max(0, Math.round(Number(words || 0)));
   if (w >= 10000) return `${(w / 10000).toFixed(1)} 万字`;
   if (w > 0) return `${w.toLocaleString()} 字`;
-  return '待测字数';
+  return '获取字数中';
 }
 
 export function fmtEta(hours?: number, days?: number, dateStr?: string): string {

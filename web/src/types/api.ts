@@ -41,6 +41,8 @@ export interface BookItem {
   progress_pct?: number;
   total_words: number;
   chapter_count?: number;
+  current_chapter_idx?: number;
+  reading_time?: number;
   archives?: string[];
   is_finished?: number | boolean;
 }
@@ -148,6 +150,64 @@ export interface RunLogItem {
   status: string;
   status_label: string;
   error_msg: string;
+  start_chapter_idx?: number;
+  end_chapter_idx?: number;
+  end_chapter_title?: string;
+  start_progress_pct?: number;
+  end_progress_pct?: number;
+  words_advanced?: number;
+  words_per_hour?: number;
+  trigger_source?: string;
+  trigger_source_label?: string;
+}
+
+export interface ProgressBookItem {
+  book_id: string;
+  book_title: string;
+  author: string;
+  cover_url: string;
+  task_id: number;
+  status: string;
+  status_label: string;
+  progress_pct: number;
+  total_words: number;
+  remaining_words: number;
+  current_chapter_idx: number;
+  chapter_count: number;
+  words_per_hour: number;
+  target_minutes: number;
+  eta_hours: number;
+  is_finished: boolean;
+  elapsed_seconds: number;
+  last_run_at: string;
+  last_error: string;
+}
+
+export interface IdleRandomState {
+  enabled: boolean;
+  daily_hours: number;
+  daily_budget_minutes: number;
+  allocated_minutes: number;
+  pool_books_count: number;
+  next_slice: SmartSlice | null;
+}
+
+export interface BookDetailData {
+  book: BookItem;
+  summary: {
+    total_sessions: number;
+    valid_sessions: number;
+    total_seconds: number;
+    total_rounds: number;
+    total_words_advanced: number;
+    cloud_reading_seconds: number;
+    remaining_hours: number;
+    remaining_words: number;
+    words_per_hour: number;
+    last_run_at: string;
+  };
+  tasks: TaskItem[];
+  logs: RunLogItem[];
 }
 
 export interface DashboardData {
@@ -162,6 +222,8 @@ export interface DashboardData {
   ports: { mobile: number; desktop: number };
   server_time_ms: number;
   running_tasks: TaskItem[];
+  progress_books?: ProgressBookItem[];
+  idle_random?: IdleRandomState;
   alert_tasks: TaskItem[];
   tasks_count: number;
   books_count: number;

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_guard_desc">仅用于 0 秒识别打开或退出微信读书并暂停云端挂机，不读取任何屏幕文字与内容。</string>
+</resources>

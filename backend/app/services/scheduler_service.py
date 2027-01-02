@@ -202,11 +202,13 @@ class SchedulerService:
         smart_cfg = await self.allocator.get_smart_config()
         if not smart_cfg.get("smart_plan_enabled"):
             return
+        trigger_src = "idle_random" if smart_cfg.get("smart_strategy") == "idle_random" else "smart_slice"
         await self.start_task_now(
             int(sl["task_id"]),
             override_target_minutes=int(sl["planned_minutes"]),
             allocation_id=int(sl["id"]),
             manual_trigger=False,
+            trigger_source=trigger_src,
         )
 
     def get_next_run_iso(self, task_id: int) -> str | None:
@@ -280,7 +282,11 @@ class SchedulerService:
             task = await repo.get_task(task_id)
             if not task or not task.get("enabled"):
                 return
-        await self.start_task_now(task_id, manual_trigger=False)
+        await self.start_task_now(
+            task_id,
+            manual_trigger=False,
+            trigger_source=str(task.get("schedule_type") or "daily"),
+        )
 
     async def start_task_now(
         self,
@@ -288,6 +294,7 @@ class SchedulerService:
         override_target_minutes: int | None = None,
         allocation_id: int | None = None,
         manual_trigger: bool = True,
+        trigger_source: str = "manual",
     ) -> bool:
         self._cancel_jitter(task_id)
         existing = self.running_tasks.get(task_id)
@@ -312,6 +319,7 @@ class SchedulerService:
                 override_target_minutes=override_target_minutes,
                 allocation_id=allocation_id,
                 manual_trigger=manual_trigger,
+                trigger_source=trigger_source,
             )
         )
         self.running_tasks[task_id] = bg
@@ -471,6 +479,7 @@ class SchedulerService:
         override_target_minutes: int | None = None,
         allocation_id: int | None = None,
         manual_trigger: bool = True,
+        trigger_source: str = "manual",
     ) -> None:
         cur_task = asyncio.current_task()
         wake_ev = asyncio.Event()
@@ -544,7 +553,24 @@ class SchedulerService:
                     await repo.update_task(task_id, {"status": "idle", "yield_remaining_seconds": 0})
                     return
 
-                log_id = await repo.create_run_log(task_id, account["id"], task["book_id"], task["book_title"])
+                wph = float(task.get("words_per_hour") or DEFAULT_WPH)
+                sync_mode = str(task.get("progress_sync_mode") or "cloud_latest")
+                start_chap_idx = int(task.get("current_chapter_idx") or 0)
+                start_prog_pct = float(task.get("progress_pct") or 0.0)
+                last_chap_idx = start_chap_idx
+                last_chap_title = ""
+                last_prog_pct = start_prog_pct
+
+                log_id = await repo.create_run_log(
+                    task_id,
+                    account["id"],
+                    task["book_id"],
+                    task["book_title"],
+                    start_chapter_idx=start_chap_idx,
+                    start_progress_pct=start_prog_pct,
+                    words_per_hour=wph,
+                    trigger_source=trigger_source,
+                )
                 if allocation_id is not None:
                     await repo.update_daily_allocation(allocation_id, {"status": "running", "error_msg": ""})
                 await repo.update_task(task_id, {
@@ -559,8 +585,6 @@ class SchedulerService:
                 elapsed, rounds, fails, final_status, err_msg = 0, 0, 0, "completed", ""
                 session_words = 0
                 finished_book = False
-                wph = float(task.get("words_per_hour") or DEFAULT_WPH)
-                sync_mode = str(task.get("progress_sync_mode") or "cloud_latest")
 
                 raw_cfg = await repo.get_settings_map()
                 api_key = raw_cfg.get("weread_api_key") or settings.weread_api_key
@@ -580,6 +604,22 @@ class SchedulerService:
                     )
                     init_step = planner.advance_step(pos, off, step_sec=5, words_per_hour=wph, jitter_factor=1.0)
                     pos, uid, idx, off = init_step.pos, init_step.chapter_uid, init_step.chapter_idx, init_step.offset
+                    start_chap_idx = idx
+                    start_prog_pct = init_step.progress_pct
+                    last_chap_idx = idx
+                    last_chap_title = str(planner.chapters[min(pos, len(planner.chapters) - 1)].get("title") or "")
+                    last_prog_pct = init_step.progress_pct
+                    await repo.update_run_log_progress(
+                        log_id,
+                        0,
+                        0,
+                        start_chapter_idx=start_chap_idx,
+                        end_chapter_idx=last_chap_idx,
+                        end_chapter_title=last_chap_title,
+                        start_progress_pct=start_prog_pct,
+                        end_progress_pct=last_prog_pct,
+                        words_advanced=0,
+                    )
                     self.guard.mark_our_report(task["book_id"])
                     try:
                         await client.report_read(task["book_id"], uid, idx, off, init_step.summary, init_step.pr_int, psvts, pclts, with_heartbeat=False)
@@ -687,6 +727,9 @@ class SchedulerService:
                             rounds += 1
                             fails = 0
                             session_words += step.words_advanced
+                            last_chap_idx = idx
+                            last_chap_title = str(planner.chapters[min(pos, len(planner.chapters) - 1)].get("title") or "")
+                            last_prog_pct = step.progress_pct
                             total_words_read = int(task.get("words_read_total") or 0) + session_words
                             tasks_db_ops = [
                                 repo.update_task(task_id, {
@@ -709,7 +752,15 @@ class SchedulerService:
                                     is_finished=1 if step.reached_book_end else None,
                                     add_reading_seconds=step_sec,
                                 ),
-                                repo.update_run_log_progress(log_id, elapsed, rounds),
+                                repo.update_run_log_progress(
+                                    log_id,
+                                    elapsed,
+                                    rounds,
+                                    end_chapter_idx=last_chap_idx,
+                                    end_chapter_title=last_chap_title,
+                                    end_progress_pct=last_prog_pct,
+                                    words_advanced=session_words,
+                                ),
                             ]
                             if allocation_id is not None:
                                 tasks_db_ops.append(repo.update_daily_allocation(allocation_id, {"actual_seconds": elapsed}))
@@ -756,7 +807,17 @@ class SchedulerService:
                 except Exception as exc:
                     final_status, err_msg = "failed", str(exc)
                 finally:
-                    await repo.update_run_log(log_id, elapsed, rounds, final_status, err_msg)
+                    await repo.update_run_log(
+                        log_id,
+                        elapsed,
+                        rounds,
+                        final_status,
+                        err_msg,
+                        end_chapter_idx=last_chap_idx,
+                        end_chapter_title=last_chap_title,
+                        end_progress_pct=last_prog_pct,
+                        words_advanced=session_words,
+                    )
                     if allocation_id is not None:
                         alloc_st = "completed" if final_status == "completed" else ("cancelled" if final_status == "stopped" else "failed")
                         await repo.update_daily_allocation(allocation_id, {"status": alloc_st, "actual_seconds": elapsed, "error_msg": err_msg})
@@ -786,4 +847,4 @@ class SchedulerService:
             except Exception:
                 pass
         if next_to_start is not None and not stop_ev.is_set():
-            await self.start_task_now(next_to_start, manual_trigger=False)
+            await self.start_task_now(next_to_start, manual_trigger=False, trigger_source="queue_next")

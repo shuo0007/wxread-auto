@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { DailyPoint } from '../types/api';
-import { fmtSec } from '../lib/format';
+import { fmtHoursBar, fmtSec } from '../lib/format';
 
 export const WeeklyBars = memo(function WeeklyBars({ points }: { points: DailyPoint[] }) {
   if (!points.length) {
@@ -17,7 +17,6 @@ export const WeeklyBars = memo(function WeeklyBars({ points }: { points: DailyPo
       {points.map((pt, idx) => {
         const isLast = idx === points.length - 1;
         const ratio = Math.max(0.05, Math.min(1, Number(pt.seconds || 0) / maxSec));
-        const mins = Math.round(Number(pt.seconds || 0) / 60);
         return (
           <div
             key={pt.date || pt.label}
@@ -25,7 +24,7 @@ export const WeeklyBars = memo(function WeeklyBars({ points }: { points: DailyPo
             title={`${pt.date}: ${fmtSec(pt.seconds)}`}
           >
             <span className="font-mono-num text-[10.5px]" style={{ color: 'var(--ink-tertiary)' }}>
-              {mins > 0 ? `${mins}m` : '0'}
+              {fmtHoursBar(pt.seconds)}
             </span>
             <div className="relative h-[78px] w-full max-w-[28px] overflow-hidden rounded-t-[5px] rounded-b-[2px]">
               <div

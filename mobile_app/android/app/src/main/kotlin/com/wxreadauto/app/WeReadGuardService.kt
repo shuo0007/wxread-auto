@@ -1,20 +1,16 @@
 package com.wxreadauto.app
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
+import android.os.PowerManager
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -24,41 +20,86 @@ class WeReadGuardService : Service() {
         @Volatile
         var isRunning: Boolean = false
             private set
-
-        private const val WEREAD_PACKAGE = "com.tencent.weread"
-        private const val CHANNEL_ID = "wxread_guard_channel"
-        private const val NOTIF_ID = 26881
     }
 
     private var executor: ScheduledExecutorService? = null
-    private var lastForegroundWeRead: Boolean = false
-    private var lastMuteBeatMs: Long = 0L
+    @Volatile
+    private var screenInteractive: Boolean = true
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenInteractive = false
+                    WeReadDetectorHub.onScreenOff(this@WeReadGuardService)
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    screenInteractive = true
+                    executor?.execute {
+                        try {
+                            checkForegroundWeRead()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        WeReadDetectorHub.ensureChannels(this)
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        screenInteractive = pm?.isInteractive ?: true
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(screenReceiver, filter)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         isRunning = true
-        val notif = buildNotification("自动阅读守护中 · 打开微信读书将自动暂停挂机")
+        val initialNotif = WeReadDetectorHub.buildOngoingNotification(
+            this,
+            if (WeReadDetectorHub.inWeRead) "检测到正在看微信读书 · 云端挂机已暂停" else "自动阅读守护中 · 打开微信读书自动暂停",
+            showResumeAction = WeReadDetectorHub.inWeRead
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(
+                WeReadDetectorHub.ONGOING_NOTIF_ID,
+                initialNotif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
         } else {
-            startForeground(NOTIF_ID, notif)
+            startForeground(WeReadDetectorHub.ONGOING_NOTIF_ID, initialNotif)
         }
-        startPolling()
+
+        when (intent?.action) {
+            WeReadDetectorHub.ACTION_RESUME_NOW -> WeReadDetectorHub.handleManualResume(this)
+            WeReadDetectorHub.ACTION_PAUSE_1H -> WeReadDetectorHub.handleManualPause1h(this)
+        }
+
+        if (executor == null || executor?.isShutdown == true) {
+            startPolling()
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         isRunning = false
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (_: Throwable) {
+        }
         executor?.shutdownNow()
         executor = null
-        if (lastForegroundWeRead) {
-            lastForegroundWeRead = false
-            Thread { postGuardApi("/api/guard/resume", """{"source":"android_app_exit"}""") }.start()
-        }
+        WeReadDetectorHub.onServiceDestroyed(this)
         super.onDestroy()
     }
 
@@ -69,119 +110,62 @@ class WeReadGuardService : Service() {
         executor = Executors.newSingleThreadScheduledExecutor()
         executor?.scheduleWithFixedDelay({
             try {
-                checkForegroundWeRead()
+                if (screenInteractive) {
+                    checkForegroundWeRead()
+                }
             } catch (_: Throwable) {
             }
-        }, 0L, 2L, TimeUnit.SECONDS)
+        }, 0L, 800L, TimeUnit.MILLISECONDS)
     }
 
     private fun checkForegroundWeRead() {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(now - 90_000L, now)
+        val events = usm.queryEvents(now - 120_000L, now)
         val event = UsageEvents.Event()
-        var latestPkg: String? = null
-        var latestEventType = -1
+        var latestResumedPkg: String? = null
+        var latestResumedTs = 0L
+        var latestWeReadStopTs = 0L
+
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val et = event.eventType
-            if (et == UsageEvents.Event.ACTIVITY_RESUMED ||
-                et == UsageEvents.Event.MOVE_TO_FOREGROUND ||
-                et == UsageEvents.Event.ACTIVITY_PAUSED ||
-                et == UsageEvents.Event.MOVE_TO_BACKGROUND
-            ) {
-                if (et == UsageEvents.Event.ACTIVITY_RESUMED || et == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                    latestPkg = event.packageName
-                    latestEventType = et
-                } else if (event.packageName == WEREAD_PACKAGE && latestPkg == WEREAD_PACKAGE) {
-                    latestPkg = null
-                    latestEventType = et
+            val pkg = event.packageName ?: continue
+            if (et == UsageEvents.Event.ACTIVITY_RESUMED || et == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                if (!WeReadDetectorHub.isIgnoredOverlayPackage(pkg)) {
+                    latestResumedPkg = pkg
+                    latestResumedTs = event.timeStamp
                 }
+            } else if (et == UsageEvents.Event.ACTIVITY_STOPPED && pkg == WeReadDetectorHub.WEREAD_PACKAGE) {
+                latestWeReadStopTs = event.timeStamp
             }
         }
-        val inWeRead = if (latestPkg != null) {
-            latestPkg == WEREAD_PACKAGE
-        } else if (latestEventType == UsageEvents.Event.ACTIVITY_PAUSED || latestEventType == UsageEvents.Event.MOVE_TO_BACKGROUND) {
-            false
+
+        if (latestResumedPkg == WeReadDetectorHub.WEREAD_PACKAGE) {
+            if (latestWeReadStopTs > latestResumedTs + 500L) {
+                WeReadDetectorHub.onWeReadStopped(this, debounceMs = 2500L)
+            } else {
+                WeReadDetectorHub.onWeReadForeground(this, "usage")
+            }
+            return
+        }
+
+        if (latestResumedPkg != null) {
+            WeReadDetectorHub.onOtherForeground(this, latestResumedPkg, debounceMs = 1500L)
+            return
+        }
+
+        // No recent events in last 120s while screen is ON (long uninterrupted page reading):
+        // Preserve inWeRead state; if not inWeRead, fallback check daily stats lastTimeUsed.
+        if (!WeReadDetectorHub.inWeRead) {
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 300_000L, now)
+            val top = stats?.maxByOrNull { it.lastTimeUsed }
+            if (top != null && top.packageName == WeReadDetectorHub.WEREAD_PACKAGE && now - top.lastTimeUsed < 15_000L) {
+                WeReadDetectorHub.onWeReadForeground(this, "usage_fallback")
+            }
         } else {
-            lastForegroundWeRead
+            // Keep heartbeating mute while user reads a single page > 60s
+            WeReadDetectorHub.onWeReadForeground(this, "usage_steady")
         }
-
-        if (inWeRead && (!lastForegroundWeRead || now - lastMuteBeatMs > 60_000L)) {
-            lastForegroundWeRead = true
-            lastMuteBeatMs = now
-            postGuardApi(
-                "/api/guard/mute",
-                """{"minutes":0,"source":"android_app","book_title":"微信读书App"}"""
-            )
-            updateNotification("检测到你正在手机看书 · 云端挂机已自动暂停")
-        } else if (!inWeRead && lastForegroundWeRead) {
-            lastForegroundWeRead = false
-            postGuardApi("/api/guard/resume", """{"source":"android_app_exit"}""")
-            updateNotification("已退出微信读书 · 静默冷却后将自动续刷")
-        }
-    }
-
-    private fun postGuardApi(path: String, jsonBody: String): Boolean {
-        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val baseUrl = prefs.getString(MainActivity.KEY_SERVER_URL, "")?.trim()?.trimEnd('/') ?: ""
-        val token = prefs.getString(MainActivity.KEY_TOKEN, "")?.trim() ?: ""
-        if (baseUrl.isEmpty() || token.isEmpty()) return false
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 4000
-                readTimeout = 4000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Authorization", "Bearer $token")
-            }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
-            conn.responseCode in 200..299
-        } catch (_: Throwable) {
-            false
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val ch = NotificationChannel(
-                CHANNEL_ID,
-                "手机阅读自动检测",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "打开微信读书 App 时自动暂停云端挂机，退出后自动续刷"
-            }
-            nm.createNotificationChannel(ch)
-        }
-    }
-
-    private fun buildNotification(text: String): Notification {
-        val launchIntent = Intent(this, MainActivity::class.java)
-        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
-            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-        val pending = PendingIntent.getActivity(this, 0, launchIntent, piFlags)
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        return builder
-            .setContentTitle("wxread-auto 自动阅读守护")
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_tile_read)
-            .setContentIntent(pending)
-            .setOngoing(true)
-            .build()
-    }
-
-    private fun updateNotification(text: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID, buildNotification(text))
     }
 }

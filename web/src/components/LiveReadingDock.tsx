@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import { Pause, Play, Stop } from '@phosphor-icons/react';
 import type { DashboardData, TaskItem } from '../types/api';
-import { calcLiveTaskSec, fmtSec } from '../lib/format';
+import { calcLiveTaskSec, fmtDurationHours, fmtSec } from '../lib/format';
 
 interface LiveElapsedProps {
   task: TaskItem;
@@ -37,7 +37,7 @@ export const LiveTaskReadout = memo(function LiveTaskReadout({
           {task.book_title}
         </span>
         <span className="font-mono-num shrink-0 text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-          {task.status === 'yielding' ? '手读暂停中' : `${fmtSec(live)} / ${task.target_minutes}m`}
+          {task.status === 'yielding' ? '手读暂停中' : `${fmtSec(live)} / ${fmtDurationHours(task.target_minutes)}`}
         </span>
       </div>
       <div className="gpu-progress-track mt-1.5">

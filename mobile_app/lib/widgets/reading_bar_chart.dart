@@ -30,13 +30,12 @@ class ReadingBarChart extends StatelessWidget {
           final isLast = entry.key == points.length - 1;
           final p = entry.value;
           final h = math.max(5.0, (p.seconds / maxSec) * 78.0);
-          final mins = (p.seconds / 60).round();
           return Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Text(
-                  mins > 0 ? '${mins}m' : '0',
+                  fmtHoursBar(p.seconds),
                   style: tabularText.copyWith(fontSize: 10, color: muted),
                 ),
                 const SizedBox(height: 4),

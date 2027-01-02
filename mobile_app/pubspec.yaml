@@ -1,7 +1,7 @@
 name: wxread_auto
 description: "wxread-auto v3.0 Linear precision Android companion app with auto-permissions and zero-conflict guard."
 publish_to: 'none'
-version: 3.0.0+300
+version: 3.1.0+310
 
 environment:
   sdk: ^3.5.0

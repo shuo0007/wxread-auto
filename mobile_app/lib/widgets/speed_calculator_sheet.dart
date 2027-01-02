@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_store.dart';
@@ -28,6 +29,8 @@ class SpeedCalculatorSheet extends StatefulWidget {
 }
 
 class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
+  static const _hourPresets = [0.5, 1.0, 2.0, 3.0, 5.0];
+
   late int _totalWords;
   late int _readWords;
   late double _wph;
@@ -37,8 +40,10 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
   late String _onFinish;
   late bool _inSmartPlan;
   late TextEditingController _daysCtrl;
-  bool _analyzing = false;
+  late TextEditingController _hoursCtrl;
+  bool _autoFetching = false;
   bool _saving = false;
+  bool _showAdvanced = false;
 
   @override
   void initState() {
@@ -48,36 +53,54 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
     final pct = t?.progressPct ?? widget.initialProgressPct;
     _readWords = _totalWords > 0 ? (_totalWords * (pct.clamp(0, 100) / 100.0)).round() : 0;
     _wph = (t?.wordsPerHour ?? 4.0).clamp(0.3, 50.0);
-    _targetMinutes = t?.targetMinutes ?? 45;
+    _targetMinutes = (t?.targetMinutes ?? 60).clamp(10, 720);
     _scheduleType = t?.scheduleType ?? (widget.runImmediately ? 'manual' : 'daily');
     _syncMode = t?.progressSyncMode ?? 'cloud_latest';
     _onFinish = t?.onFinishAction ?? 'mark_stop';
     _inSmartPlan = t?.inSmartPlan ?? false;
     _daysCtrl = TextEditingController(text: (t?.targetFinishDays ?? 0) > 0 ? '${t!.targetFinishDays}' : '');
+    _hoursCtrl = TextEditingController(text: _formatHourInput(_targetMinutes));
+    if (_totalWords <= 0) {
+      _autoHydrateWords();
+    }
   }
 
-  @override
-  void dispose() {
-    _daysCtrl.dispose();
-    super.dispose();
+  String _formatHourInput(int mins) {
+    final h = mins / 60.0;
+    if ((h - h.roundToDouble()).abs() < 0.01) return '${h.round()}';
+    return h.toStringAsFixed(1);
   }
 
-  Future<void> _analyzeWords() async {
-    setState(() => _analyzing = true);
+  Future<void> _autoHydrateWords() async {
+    setState(() => _autoFetching = true);
     try {
       final r = await widget.store.api.analyzeBook(widget.bookId);
+      if (!mounted) return;
       setState(() {
         _totalWords = (r['total_words'] as num?)?.toInt() ?? _totalWords;
         _readWords = (r['read_words'] as num?)?.toInt() ?? _readWords;
       });
       await widget.store.refreshBooks();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('字数分析失败: $e')));
-      }
+    } catch (_) {
     } finally {
-      if (mounted) setState(() => _analyzing = false);
+      if (mounted) setState(() => _autoFetching = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _daysCtrl.dispose();
+    _hoursCtrl.dispose();
+    super.dispose();
+  }
+
+  void _selectHours(double h) {
+    HapticFeedback.selectionClick();
+    final mins = (h * 60).round().clamp(10, 720);
+    setState(() {
+      _targetMinutes = mins;
+      _hoursCtrl.text = _formatHourInput(mins);
+    });
   }
 
   Future<void> _submit() async {
@@ -85,9 +108,9 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
     try {
       final days = int.tryParse(_daysCtrl.text.trim()) ?? 0;
       final body = <String, dynamic>{
-        'target_minutes': _targetMinutes,
+        'target_minutes': _targetMinutes.clamp(10, 720),
         'schedule_type': _scheduleType,
-        'cron_expr': '30 8 * * *',
+        'cron_expr': widget.existingTask?.cronExpr ?? '30 8 * * *',
         'words_per_hour': double.parse(_wph.toStringAsFixed(2)),
         'target_finish_days': days,
         'progress_sync_mode': _syncMode,
@@ -109,7 +132,7 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('保存失败: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('保存失败：$e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -118,159 +141,342 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final softBg = isDark ? AppColors.darkSoft : AppColors.lightSoft;
+    final primaryCol = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
+    final okCol = isDark ? AppColors.darkOk : AppColors.lightOk;
+    final warnCol = isDark ? AppColors.darkWarn : AppColors.lightWarn;
+
     final est = estimateReadingPlanLocal(
       totalWords: _totalWords,
       readWords: _readWords,
       wordsPerHour: _wph,
       dailyMinutes: _targetMinutes,
     );
-    final cs = Theme.of(context).colorScheme;
+    final riskColor = est.riskLevel == 'realistic' ? okCol : (est.riskLevel == 'fast' ? primaryCol : warnCol);
+
     return Padding(
       padding: EdgeInsets.only(
         left: 16,
         right: 16,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        top: 10,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(color: borderCol, borderRadius: BorderRadius.circular(999)),
+              ),
+            ),
+            // Header (zero manual word-count button — automatically hydrated!)
             Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(widget.bookTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(widget.bookTitle, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 2),
                       Text(
-                        _totalWords > 0
-                            ? '全书 ${fmtWords(_totalWords)} · 预计 ${est.remainingHours}h / ${est.remainingDays}天'
-                            : '点击右侧按钮自动获取全书字数与进度',
-                        style: tabularText.copyWith(fontSize: 12, color: Colors.grey),
+                        _autoFetching
+                            ? '正在自动获取全书字数与进度...'
+                            : (_totalWords > 0
+                                ? '全书 ${fmtWords(_totalWords)} · 预计 ${est.remainingHours.toStringAsFixed(1)}h (${est.remainingDays}天)'
+                                : '自动获取字数中'),
+                        style: tabularText.copyWith(fontSize: 12, color: muted),
                       ),
                     ],
                   ),
                 ),
-                OutlinedButton(
-                  onPressed: _analyzing ? null : _analyzeWords,
-                  child: Text(_analyzing ? '分析中...' : '测字数'),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: riskColor.withValues(alpha: 0.12),
+                  ),
+                  child: Text(est.riskLabel, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: riskColor)),
                 ),
               ],
             ),
             const SizedBox(height: 14),
+
+            // Speed Slider
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('阅读速度：${_wph.toStringAsFixed(1)} 万字/小时', style: tabularText.copyWith(fontWeight: FontWeight.w600)),
-                Chip(
-                  label: Text(est.riskLabel, style: const TextStyle(fontSize: 11)),
-                  visualDensity: VisualDensity.compact,
-                ),
+                Text('阅读速度', style: TextStyle(fontSize: 12.5, color: muted)),
+                Text('${_wph.toStringAsFixed(1)} 万字/小时', style: tabularText.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600)),
               ],
             ),
-            Slider(
-              value: _wph.clamp(0.3, 50.0),
-              min: 0.3,
-              max: 50.0,
-              divisions: 497,
-              onChanged: (v) => setState(() {
-                _wph = double.parse(v.toStringAsFixed(1));
-                _daysCtrl.text = '';
-              }),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+              ),
+              child: Slider(
+                value: _wph.clamp(0.3, 50.0),
+                min: 0.3,
+                max: 50.0,
+                divisions: 497,
+                onChanged: (v) => setState(() {
+                  _wph = double.parse(v.toStringAsFixed(1));
+                  _daysCtrl.text = '';
+                }),
+              ),
             ),
+
+            // Session Duration (Hours)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('单次刷读时长（小时）', style: TextStyle(fontSize: 12.5, color: muted)),
+                Text(fmtDurationHours(_targetMinutes), style: tabularText.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600, color: primaryCol)),
+              ],
+            ),
+            const SizedBox(height: 7),
             Row(
               children: [
-                Expanded(
+                ..._hourPresets.map((h) {
+                  final sel = (_targetMinutes - (h * 60).round()).abs() <= 1;
+                  final lbl = h == h.roundToDouble() ? '${h.round()}h' : '${h}h';
+                  return Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _pill(
+                        label: lbl,
+                        selected: sel,
+                        primaryCol: primaryCol,
+                        softBg: softBg,
+                        muted: muted,
+                        onTap: () => _selectHours(h),
+                      ),
+                    ),
+                  );
+                }),
+                SizedBox(
+                  width: 64,
+                  height: 32,
                   child: TextField(
-                    controller: _daysCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: '目标读完天数（选填反推速度）', hintText: '如 30'),
-                    onChanged: (val) {
-                      final d = int.tryParse(val.trim()) ?? 0;
-                      if (d > 0 && _totalWords > 0) {
-                        final rev = estimateReadingPlanLocal(
-                          totalWords: _totalWords,
-                          readWords: _readWords,
-                          targetFinishDays: d,
-                          dailyMinutes: _targetMinutes,
-                        );
-                        setState(() => _wph = rev.wordsPerHour);
+                    controller: _hoursCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    textAlign: TextAlign.center,
+                    style: tabularText.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                      suffixText: 'h',
+                    ),
+                    onChanged: (v) {
+                      final h = double.tryParse(v.trim());
+                      if (h != null && h >= 0.1 && h <= 12.0) {
+                        setState(() => _targetMinutes = (h * 60).round().clamp(10, 720));
                       }
                     },
                   ),
                 ),
-                const SizedBox(width: 10),
-                DropdownButton<int>(
-                  value: [15, 30, 45, 60, 90, 120, 180].contains(_targetMinutes) ? _targetMinutes : 45,
-                  items: [15, 30, 45, 60, 90, 120, 180]
-                      .map((m) => DropdownMenuItem(value: m, child: Text('$m 分钟')))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _targetMinutes = v);
-                  },
-                ),
               ],
             ),
             const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'manual', label: Text('立即/手动')),
-                ButtonSegment(value: 'daily', label: Text('每天定时')),
-              ],
-              selected: {_scheduleType == 'daily' ? 'daily' : 'manual'},
-              onSelectionChanged: (s) => setState(() => _scheduleType = s.first),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('纳入多书「自动排程」计划池', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-              value: _inSmartPlan,
-              onChanged: (v) => setState(() => _inSmartPlan = v),
-            ),
+
+            // Compact Mode Switcher + Target Days
             Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _syncMode,
-                    decoration: const InputDecoration(labelText: '进度对齐'),
-                    items: const [
-                      DropdownMenuItem(value: 'cloud_latest', child: Text('防回退取较新')),
-                      DropdownMenuItem(value: 'force_cloud', child: Text('跟随云端')),
-                      DropdownMenuItem(value: 'local_only', child: Text('仅按本地')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _syncMode = v);
-                    },
+                  flex: 6,
+                  child: Container(
+                    height: 34,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(color: softBg, borderRadius: BorderRadius.circular(8)),
+                    child: Row(
+                      children: [
+                        _segTab('立即开刷', _scheduleType != 'daily', isDark, () => setState(() => _scheduleType = 'manual')),
+                        _segTab('每天定时', _scheduleType == 'daily', isDark, () => setState(() => _scheduleType = 'daily')),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _onFinish,
-                    decoration: const InputDecoration(labelText: '读完动作'),
-                    items: const [
-                      DropdownMenuItem(value: 'mark_stop', child: Text('标读完停刷')),
-                      DropdownMenuItem(value: 'next_queue', child: Text('自动切下本')),
-                      DropdownMenuItem(value: 'loop_restart', child: Text('循环重读')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _onFinish = v);
-                    },
+                  flex: 4,
+                  child: SizedBox(
+                    height: 34,
+                    child: TextField(
+                      controller: _daysCtrl,
+                      keyboardType: TextInputType.number,
+                      style: tabularText.copyWith(fontSize: 12.5),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: '目标天数',
+                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      ),
+                      onChanged: (val) {
+                        final d = int.tryParse(val.trim()) ?? 0;
+                        if (d > 0 && _totalWords > 0) {
+                          final rev = estimateReadingPlanLocal(
+                            totalWords: _totalWords,
+                            readWords: _readWords,
+                            targetFinishDays: d,
+                            dailyMinutes: _targetMinutes,
+                          );
+                          setState(() => _wph = rev.wordsPerHour);
+                        }
+                      },
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: cs.primary, padding: const EdgeInsets.symmetric(vertical: 14)),
-              onPressed: _saving ? null : _submit,
-              child: Text(_saving
-                  ? '保存中...'
-                  : (widget.existingTask != null ? '保存计划修改' : (_scheduleType == 'manual' && widget.runImmediately ? '保存并立即开刷' : '保存阅读计划'))),
+            const SizedBox(height: 8),
+
+            // Collapsible Advanced Options (keeps main sheet ultra-clean)
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('高级选项（进度对齐 / 读完动作 / 排程池）', style: TextStyle(fontSize: 12, color: muted)),
+                    Icon(_showAdvanced ? Icons.expand_less : Icons.expand_more, size: 18, color: muted),
+                  ],
+                ),
+              ),
+            ),
+            if (_showAdvanced) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _syncMode,
+                      isDense: true,
+                      decoration: const InputDecoration(labelText: '进度对齐', isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: 'cloud_latest', child: Text('防回退取较新', style: TextStyle(fontSize: 12.5))),
+                        DropdownMenuItem(value: 'force_cloud', child: Text('跟随云端', style: TextStyle(fontSize: 12.5))),
+                        DropdownMenuItem(value: 'local_only', child: Text('仅按本地', style: TextStyle(fontSize: 12.5))),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _syncMode = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _onFinish,
+                      isDense: true,
+                      decoration: const InputDecoration(labelText: '读完动作', isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: 'mark_stop', child: Text('标读完停刷', style: TextStyle(fontSize: 12.5))),
+                        DropdownMenuItem(value: 'next_queue', child: Text('自动切下本', style: TextStyle(fontSize: 12.5))),
+                        DropdownMenuItem(value: 'loop_restart', child: Text('循环重读', style: TextStyle(fontSize: 12.5))),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _onFinish = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('同时加入自动排程池', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  Transform.scale(
+                    scale: 0.84,
+                    child: Switch(value: _inSmartPlan, onChanged: (v) => setState(() => _inSmartPlan = v)),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 12),
+
+            // Slim 40px Submit Button
+            SizedBox(
+              height: 40,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: primaryCol, padding: EdgeInsets.zero),
+                onPressed: _saving ? null : _submit,
+                child: Text(
+                  _saving
+                      ? '保存中...'
+                      : (widget.existingTask != null
+                          ? '保存计划修改'
+                          : (_scheduleType == 'manual' && widget.runImmediately ? '保存并立即开刷' : '保存阅读计划')),
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pill({
+    required String label,
+    required bool selected,
+    required Color primaryCol,
+    required Color softBg,
+    required Color muted,
+    required VoidCallback onTap,
+  }) {
+    return SizedBox(
+      height: 32,
+      child: Material(
+        color: selected ? primaryCol : softBg,
+        borderRadius: BorderRadius.circular(7),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          onTap: onTap,
+          child: Center(
+            child: Text(
+              label,
+              style: tabularText.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.white : muted,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _segTab(String label, bool active, bool isDark, VoidCallback onTap) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? (isDark ? AppColors.darkSurface : AppColors.lightSurface) : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active
+                  ? (isDark ? AppColors.darkInk : AppColors.lightInk)
+                  : (isDark ? AppColors.darkMuted : AppColors.lightMuted),
+            ),
+          ),
         ),
       ),
     );

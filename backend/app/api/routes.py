@@ -34,9 +34,11 @@ from ..services.scheduler_service import validate_schedule_config
 from .auth import create_panel_token, require_panel_auth, verify_panel_token
 from .schemas import (
     BookEstimateReq,
+    BookMarkFinishReq,
     GuardMuteReq,
     GuardResumeReq,
     GuardUpdateReq,
+    IdleRandomReq,
     PanelLoginReq,
     SettingsUpdateReq,
     SmartPlanUpdateReq,
@@ -62,6 +64,15 @@ STATUS_LABELS_ZH = {
     "cancelled": "已取消",
 }
 
+TRIGGER_SOURCE_LABELS_ZH = {
+    "manual": "手动开刷",
+    "daily": "每日定时",
+    "once": "单次定时",
+    "idle_random": "空闲随机",
+    "smart_slice": "自动排程",
+    "queue_next": "自动切下本",
+}
+
 
 def _enrich_task(t: dict[str, Any], books_map: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     out = dict(t)
@@ -70,10 +81,17 @@ def _enrich_task(t: dict[str, Any], books_map: dict[str, dict[str, Any]] | None 
     b = (books_map or {}).get(str(out.get("book_id") or "")) or {}
     total_words = int(b.get("total_words") or 0)
     pct = max(float(out.get("progress_pct") or 0.0), float(b.get("progress_pct") or b.get("progress") or 0.0))
+    if int(b.get("is_finished") or 0) == 1:
+        pct = 100.0
     read_words = int(round(total_words * min(100.0, pct) / 100.0)) if total_words > 0 else int(out.get("words_read_total") or 0)
     wph = float(out.get("words_per_hour") or DEFAULT_WPH)
     daily_min = max(15, int(out.get("target_minutes") or 30))
     est = estimate_reading_plan(total_words=total_words, read_words=read_words, words_per_hour=wph, daily_minutes=daily_min)
+    out["cover_url"] = str(b.get("cover_url") or "")
+    out["author"] = str(b.get("author") or "")
+    out["chapter_count"] = int(b.get("chapter_count") or 0)
+    out["reading_time"] = int(b.get("reading_time") or 0)
+    out["progress_pct"] = round(pct, 2)
     out["total_words"] = total_words
     out["remaining_words"] = est["remaining_words"]
     out["eta_hours"] = est["remaining_hours"]
@@ -87,6 +105,9 @@ def _enrich_task(t: dict[str, Any], books_map: dict[str, dict[str, Any]] | None 
 def _enrich_log(l: dict[str, Any]) -> dict[str, Any]:
     out = dict(l)
     out["status_label"] = STATUS_LABELS_ZH.get(str(out.get("status", "")), str(out.get("status", "")))
+    src = str(out.get("trigger_source") or "manual")
+    out["trigger_source"] = src
+    out["trigger_source_label"] = TRIGGER_SOURCE_LABELS_ZH.get(src, src)
     return out
 
 
@@ -102,6 +123,8 @@ _qr_sessions: dict[str, dict[str, Any]] = {}
 _warm_client: WeReadClient | None = None
 _fallback_guard = ActivityGuardService()
 _fallback_allocator = TimeAllocatorService()
+_hydration_task: asyncio.Task | None = None
+_last_hydration_ts: float = 0.0
 
 scheduler_service = None  # injected by main.py lifespan
 
@@ -154,6 +177,7 @@ async def warm_startup() -> None:
             client, _ = await _get_client_for_account(acct)
             await asyncio.gather(wrpa_client.warmup(profile), client.prewarm_tls(), return_exceptions=True)
             await _backfill_account_meta(acct, cfg)
+            _schedule_word_count_hydration(acct["id"], force=False)
         else:
             profile = BrowserEnvFactory.create_profile()
             _warm_client = WeReadClient(profile=profile, cookies={}, wrpa_client=wrpa_client)
@@ -165,7 +189,14 @@ async def warm_startup() -> None:
 
 
 async def close_cached_clients() -> None:
-    global _warm_client
+    global _warm_client, _hydration_task
+    if _hydration_task is not None and not _hydration_task.done():
+        _hydration_task.cancel()
+        try:
+            await _hydration_task
+        except (asyncio.CancelledError, Exception):
+            pass
+    _hydration_task = None
     clients: list[WeReadClient] = []
     for sess in _qr_sessions.values():
         if sess.get("client"):
@@ -352,6 +383,68 @@ async def renew_account_cookie(_: str = Depends(require_panel_auth)):
     return {"ok": state == "ok", "state": state, "status": "expired" if state == "expired" else acct.get("status", "valid")}
 
 
+async def _hydrate_missing_book_words(account_id: int) -> None:
+    """Background worker that auto-populates word counts for every shelf book missing total_words."""
+    try:
+        missing_ids = await repo.list_books_missing_words(account_id)
+        if not missing_ids:
+            return
+        acct = await repo.get_primary_account()
+        if not acct or int(acct["id"]) != int(account_id) or acct.get("status") != "valid":
+            return
+        client = await client_registry.get_client(acct, wrpa_client)
+        sem = asyncio.Semaphore(4)
+        hydrated = 0
+
+        async def _hydrate_one(bid: str) -> bool:
+            async with sem:
+                try:
+                    info = await client.get_book_info(bid)
+                    tw = int(info.get("totalWords") or info.get("wordCount") or 0) if isinstance(info, dict) else 0
+                    ch_size = int(info.get("chapterSize") or 0) if isinstance(info, dict) else 0
+                    if tw <= 0:
+                        chapters = await client.get_chapter_infos(bid)
+                        if chapters:
+                            await repo.save_book_chapters(bid, chapters)
+                            playable = [c for c in chapters if int(c.get("paid", 0)) == 1 or int(c.get("price", 0)) == 0] or chapters
+                            tw = sum(int(c.get("wordCount") or 0) for c in playable)
+                            ch_size = max(ch_size, len(chapters))
+                    if tw > 0 or ch_size > 0:
+                        await repo.update_book_progress_meta(bid, total_words=tw if tw > 0 else None, chapter_count=ch_size if ch_size > 0 else None)
+                        return True
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    return False
+                return False
+
+        for i in range(0, len(missing_ids), 10):
+            batch = missing_ids[i : i + 10]
+            results = await asyncio.gather(*(_hydrate_one(bid) for bid in batch), return_exceptions=True)
+            hydrated += sum(1 for r in results if r is True)
+            if hydrated > 0:
+                event_bus.publish("shelf_updated", {"hydrated": hydrated, "total_missing": len(missing_ids)})
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+
+
+def _schedule_word_count_hydration(account_id: int, force: bool = False) -> None:
+    global _hydration_task, _last_hydration_ts
+    now = time.monotonic()
+    if _hydration_task is not None and not _hydration_task.done():
+        return
+    if not force and (now - _last_hydration_ts) < 600.0:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    _last_hydration_ts = now
+    _hydration_task = loop.create_task(_hydrate_missing_book_words(account_id))
+
+
 @router.post("/shelf/sync")
 async def sync_shelf(_: str = Depends(require_panel_auth)):
     client, acct = await _get_client_for_account()
@@ -361,6 +454,7 @@ async def sync_shelf(_: str = Depends(require_panel_auth)):
         await repo.update_account_status(acct["id"], "expired")
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     count = await repo.save_books_cache(acct["id"], res["books"])
+    _schedule_word_count_hydration(acct["id"], force=True)
     return {"count": count, "books": await repo.list_books_cache(acct["id"]), "archives": res["archives"]}
 
 
@@ -369,7 +463,10 @@ async def list_shelf_books(_: str = Depends(require_panel_auth)):
     acct = await repo.get_primary_account()
     if not acct:
         return {"books": []}
-    return {"books": await repo.list_books_cache(acct["id"])}
+    books = await repo.list_books_cache(acct["id"])
+    if acct.get("status") == "valid" and any(int(b.get("total_words") or 0) <= 0 for b in books):
+        _schedule_word_count_hydration(acct["id"], force=False)
+    return {"books": books}
 
 
 @router.get("/shelf/books/{book_id}/chapters")
@@ -384,8 +481,7 @@ async def get_book_chapters(book_id: str, refresh: bool = False, _: str = Depend
     return {"book_id": book_id, "chapters": chapters, "cached": False}
 
 
-@router.post("/books/{book_id}/analyze")
-async def analyze_book(book_id: str, _: str = Depends(require_panel_auth)):
+async def _analyze_book_internal(book_id: str) -> dict[str, Any]:
     client, _ = await _get_client_for_account()
     cached_book = await repo.get_book_cache(book_id)
     info_res, chapters_res, prog_res = await asyncio.gather(
@@ -401,45 +497,174 @@ async def analyze_book(book_id: str, _: str = Depends(require_panel_auth)):
     if chapters:
         await repo.save_book_chapters(book_id, chapters)
 
-    book_total_words = int(info.get("totalWords") or (cached_book or {}).get("total_words") or 0)
-    engine = BookProgressEngine(chapters or [{"chapterUid": 1, "chapterIdx": 1, "wordCount": max(1000, book_total_words or 3000)}], {}, book_total_words=book_total_words)
+    book_total_words = int(info.get("totalWords") or info.get("wordCount") or (cached_book or {}).get("total_words") or 0)
+    engine = BookProgressEngine(
+        chapters or [{"chapterUid": 1, "chapterIdx": 1, "wordCount": max(1000, book_total_words or 3000)}],
+        {},
+        book_total_words=book_total_words,
+    )
     pos, off = engine.resolve_start_position("force_cloud", prog, 0, 0)
     read_words = engine.abs_words(pos, off)
-    total_words = max(book_total_words, engine.total_words)
-    pct = round((100.0 * read_words / total_words), 2) if total_words > 0 else float((cached_book or {}).get("progress") or 0.0)
-    is_finished = 1 if (int(info.get("finished") or 0) == 1 or pct >= 100.0) else 0
+    total_words = max(book_total_words, engine.total_words if chapters else book_total_words)
 
     bprog = prog.get("book") if isinstance(prog.get("book"), dict) else {}
     cloud_uid = int(bprog.get("chapterUid") or 0)
+    cloud_idx = int(bprog.get("chapterIdx") or 0)
+    if cloud_idx <= 0 and chapters and pos < len(chapters):
+        cloud_idx = int(chapters[pos].get("chapterIdx") or (pos + 1)) if cloud_uid > 0 else 0
     cloud_off = int(bprog.get("chapterOffset") or 0)
     cloud_ut = int(bprog.get("updateTime") or 0)
     cloud_rt = int(bprog.get("readingTime") or 0)
+    cloud_pct = float(bprog.get("progress") or 0.0)
+    cached_pct = float((cached_book or {}).get("progress_pct") or (cached_book or {}).get("progress") or 0.0)
+
+    engine_pct = round((100.0 * read_words / total_words), 2) if total_words > 0 else 0.0
+    pct = min(100.0, max(engine_pct, cloud_pct, cached_pct))
+    if read_words <= 0 and pct > 0 and total_words > 0:
+        read_words = int(round(total_words * pct / 100.0))
+
+    is_finished = 1 if (
+        int(info.get("finished") or 0) == 1
+        or int((cached_book or {}).get("is_finished") or 0) == 1
+        or pct >= 100.0
+    ) else 0
+    if is_finished:
+        pct = 100.0
+        read_words = total_words
 
     await repo.update_book_progress_meta(
         book_id,
-        total_words=total_words,
-        chapter_count=len(chapters),
+        total_words=total_words if total_words > 0 else None,
+        chapter_count=max(len(chapters), int(info.get("chapterSize") or 0)) or None,
+        progress=int(round(pct)),
         progress_pct=pct,
+        current_chapter_uid=cloud_uid if cloud_uid > 0 else None,
+        current_chapter_idx=cloud_idx if cloud_idx > 0 else None,
+        current_offset=cloud_off if cloud_uid > 0 else None,
         is_finished=is_finished,
-        cloud_chapter_uid=cloud_uid,
-        cloud_offset=cloud_off,
-        cloud_update_time=cloud_ut,
-        cloud_reading_time=cloud_rt,
+        min_reading_seconds=cloud_rt,
     )
     est = estimate_reading_plan(total_words=total_words, read_words=read_words, words_per_hour=DEFAULT_WPH, daily_minutes=60)
     return {
         "book_id": book_id,
         "title": info.get("title") or (cached_book or {}).get("title") or "",
         "total_words": total_words,
-        "chapter_count": len(chapters),
+        "chapter_count": max(len(chapters), int(info.get("chapterSize") or 0)),
         "read_words": read_words,
         "remaining_words": max(0, total_words - read_words),
         "progress_pct": pct,
+        "current_chapter_idx": cloud_idx,
         "is_finished": bool(is_finished),
         "cloud_chapter_uid": cloud_uid,
         "cloud_offset": cloud_off,
         "cloud_update_time": cloud_ut,
+        "cloud_reading_time": cloud_rt,
         "default_estimate": est,
+    }
+
+
+@router.post("/books/{book_id}/analyze")
+async def analyze_book(book_id: str, _: str = Depends(require_panel_auth)):
+    return await _analyze_book_internal(book_id)
+
+
+@router.post("/books/{book_id}/mark-finish")
+async def mark_book_finish_api(book_id: str, req: BookMarkFinishReq, _: str = Depends(require_panel_auth)):
+    official_synced = False
+    official_error = ""
+    if req.sync_official:
+        acct = await repo.get_primary_account()
+        if acct and acct.get("status") == "valid":
+            try:
+                client = await client_registry.get_client(acct, wrpa_client)
+                await client.mark_book_finish(book_id, cancel=not req.finished)
+                official_synced = True
+            except Exception as exc:
+                official_error = str(exc)
+
+    await repo.mark_book_finished_local(book_id, req.finished)
+
+    all_tasks = await repo.list_tasks()
+    book_tasks = [t for t in all_tasks if str(t.get("book_id")) == str(book_id)]
+    if req.finished and scheduler_service is not None:
+        for t in book_tasks:
+            tid = int(t["id"])
+            await scheduler_service.stop_task(tid)
+            job = scheduler_service.scheduler.get_job(f"read_task_{tid}")
+            if job:
+                job.remove()
+        await _get_allocator().rebuild_today_plan(scheduler=scheduler_service)
+
+    book = await repo.get_book_cache(book_id)
+    event_bus.publish("book_updated", {"book_id": str(book_id), "is_finished": req.finished})
+    event_bus.publish("task_update", {"book_id": str(book_id), "status": "completed" if req.finished else "idle"})
+    return {
+        "ok": True,
+        "book_id": str(book_id),
+        "is_finished": req.finished,
+        "official_synced": official_synced,
+        "official_error": official_error,
+        "book": book,
+    }
+
+
+@router.get("/books/{book_id}/detail")
+async def get_book_detail(book_id: str, limit: int = 100, _: str = Depends(require_panel_auth)):
+    book = await repo.get_book_cache(book_id)
+    if book and int(book.get("total_words") or 0) <= 0:
+        acct = await repo.get_primary_account()
+        if acct and acct.get("status") == "valid":
+            try:
+                await _analyze_book_internal(book_id)
+                book = await repo.get_book_cache(book_id)
+            except Exception:
+                pass
+    logs, summary, all_tasks = await asyncio.gather(
+        repo.list_book_run_logs(book_id, limit=limit),
+        repo.get_book_reading_summary(book_id),
+        repo.list_tasks(),
+    )
+    books_map = {str(book_id): book} if book else {}
+    book_tasks = [_enrich_task(t, books_map) for t in all_tasks if str(t.get("book_id")) == str(book_id)]
+    if not book and (book_tasks or logs):
+        title = (book_tasks[0]["book_title"] if book_tasks else logs[0].get("book_title")) or str(book_id)
+        book = {
+            "book_id": str(book_id),
+            "title": title,
+            "author": "",
+            "cover_url": "",
+            "total_words": 0,
+            "chapter_count": 0,
+            "progress": 0,
+            "progress_pct": float(book_tasks[0]["progress_pct"]) if book_tasks else 0.0,
+            "current_chapter_idx": int(book_tasks[0]["current_chapter_idx"]) if book_tasks else 0,
+            "reading_time": summary["total_seconds"],
+            "is_finished": 0,
+            "archives": [],
+        }
+    elif not book:
+        raise HTTPException(status_code=404, detail="未找到该书籍信息")
+    if book:
+        book_clean = dict(book)
+        book_clean.pop("chapters", None)
+    else:
+        book_clean = None
+    wph = float(book_tasks[0]["words_per_hour"]) if book_tasks else DEFAULT_WPH
+    tw = int((book_clean or {}).get("total_words") or 0)
+    pct = float((book_clean or {}).get("progress_pct") or (book_clean or {}).get("progress") or 0.0)
+    rw = int(round(tw * min(100.0, pct) / 100.0)) if tw > 0 else 0
+    est = estimate_reading_plan(total_words=tw, read_words=rw, words_per_hour=wph, daily_minutes=60)
+    return {
+        "book": book_clean,
+        "summary": {
+            **summary,
+            "cloud_reading_seconds": int((book_clean or {}).get("reading_time") or 0),
+            "remaining_hours": 0.0 if int((book_clean or {}).get("is_finished") or 0) == 1 else est["remaining_hours"],
+            "remaining_words": 0 if int((book_clean or {}).get("is_finished") or 0) == 1 else est["remaining_words"],
+            "words_per_hour": wph,
+        },
+        "tasks": book_tasks,
+        "logs": [_enrich_log(l) for l in logs],
     }
 
 
@@ -642,6 +867,48 @@ async def rebuild_smart_plan(_: str = Depends(require_panel_auth)):
     return await allocator.rebuild_today_plan(scheduler=scheduler_service)
 
 
+@router.post("/smart-plan/idle-random")
+async def update_idle_random_mode(req: IdleRandomReq, _: str = Depends(require_panel_auth)):
+    allocator = _get_allocator()
+    cur_cfg = await allocator.get_smart_config()
+    updates: dict[str, Any] = {}
+    target_enabled = cur_cfg["smart_plan_enabled"] if req.enabled is None else bool(req.enabled)
+    updates["smart_plan_enabled"] = target_enabled
+    if target_enabled or req.reshuffle or req.daily_hours is not None:
+        updates["smart_strategy"] = "idle_random"
+    if req.daily_hours is not None:
+        budget_min = max(15, min(1080, int(round(float(req.daily_hours) * 60))))
+        updates["smart_daily_budget_minutes"] = budget_min
+        cur_cap = int(cur_cfg.get("smart_daily_hard_cap_minutes") or 0)
+        if cur_cap > 0 and cur_cap < budget_min:
+            updates["smart_daily_hard_cap_minutes"] = min(1440, budget_min)
+        await repo.save_settings_map({"daily_goal_minutes": str(budget_min)})
+    cfg = await allocator.save_smart_config(updates)
+    rebuilt = await allocator.rebuild_today_plan(scheduler=scheduler_service)
+    today_slices = [_enrich_slice(s) for s in await repo.list_daily_allocations(repo.cn_today_str())]
+    tasks, books = await asyncio.gather(repo.list_tasks(), repo.list_books_cache())
+    books_map = {str(b["book_id"]): b for b in books}
+    pool_count = sum(
+        1
+        for t in tasks
+        if t.get("enabled")
+        and int((books_map.get(str(t["book_id"])) or {}).get("is_finished") or 0) == 0
+        and float(t.get("progress_pct") or 0.0) < 100.0
+    )
+    next_slice = next((s for s in today_slices if s.get("status") == "pending"), None)
+    allocated_min = sum(int(s.get("planned_minutes") or 0) for s in today_slices if s.get("status") != "skipped")
+    return {
+        "enabled": bool(cfg["smart_plan_enabled"] and cfg["smart_strategy"] == "idle_random"),
+        "daily_hours": round(cfg["smart_daily_budget_minutes"] / 60.0, 2),
+        "daily_budget_minutes": cfg["smart_daily_budget_minutes"],
+        "pool_books_count": pool_count,
+        "allocated_minutes": allocated_min,
+        "next_slice": next_slice,
+        "today_slices": today_slices,
+        "capacity_warning": str((rebuilt or {}).get("capacity_warning") or ""),
+    }
+
+
 @router.get("/smart-plan/today")
 async def get_smart_plan_today(_: str = Depends(require_panel_auth)):
     today_str = repo.cn_today_str()
@@ -732,7 +999,7 @@ async def download_sqlite_backup(_: str = Depends(require_panel_auth)):
 
 @router.get("/dashboard")
 async def get_dashboard(_: str = Depends(require_panel_auth)):
-    acct, tasks, logs, cfg, wrpa_ok, guard_state, today_slices = await asyncio.gather(
+    acct, tasks, logs, cfg, wrpa_ok, guard_state, today_slices, smart_cfg = await asyncio.gather(
         repo.get_primary_account(),
         repo.list_tasks(),
         repo.list_run_logs(200),
@@ -740,6 +1007,7 @@ async def get_dashboard(_: str = Depends(require_panel_auth)):
         wrpa_client.health(),
         _get_guard().get_config(),
         repo.list_daily_allocations(repo.cn_today_str()),
+        _get_allocator().get_smart_config(),
     )
     if acct:
         acct, cfg = await _backfill_account_meta(acct, cfg)
@@ -763,6 +1031,60 @@ async def get_dashboard(_: str = Depends(require_panel_auth)):
 
     running = [_enrich_task(t, books_map) for t in tasks if t.get("status") in ("running", "queued", "stopping", "yielding")]
     failed = [_enrich_task(t, books_map) for t in tasks if t.get("status") in ("failed", "paused_auth_expired") and t.get("last_error")]
+    enriched_all = [_enrich_task(t, books_map) for t in tasks]
+    seen_bids: set[str] = set()
+    progress_books: list[dict[str, Any]] = []
+    # Prioritize running tasks, then unfinished configured tasks, then finished configured tasks
+    ordered_tasks = sorted(
+        enriched_all,
+        key=lambda t: (
+            0 if t.get("status") in ("running", "queued", "stopping", "yielding") else (2 if t.get("is_finished") else 1),
+            int(t.get("priority") or 100),
+            -int(t.get("id") or 0),
+        ),
+    )
+    for t in ordered_tasks:
+        bid = str(t["book_id"])
+        if bid in seen_bids:
+            continue
+        seen_bids.add(bid)
+        progress_books.append({
+            "book_id": bid,
+            "book_title": t["book_title"],
+            "author": t.get("author", ""),
+            "cover_url": t.get("cover_url", ""),
+            "task_id": int(t["id"]),
+            "status": t["status"],
+            "status_label": t["status_label"],
+            "progress_pct": float(t.get("progress_pct") or 0.0),
+            "total_words": int(t.get("total_words") or 0),
+            "remaining_words": int(t.get("remaining_words") or 0),
+            "current_chapter_idx": int(t.get("current_chapter_idx") or 0),
+            "chapter_count": int(t.get("chapter_count") or 0),
+            "words_per_hour": float(t.get("words_per_hour") or DEFAULT_WPH),
+            "target_minutes": int(t.get("target_minutes") or 45),
+            "eta_hours": float(t.get("eta_hours") or 0.0),
+            "is_finished": bool(t.get("is_finished")),
+            "elapsed_seconds": int(t.get("elapsed_seconds") or 0),
+            "last_run_at": str(t.get("last_run_at") or ""),
+            "last_error": str(t.get("last_error") or ""),
+        })
+
+    enriched_slices = [_enrich_slice(s) for s in today_slices]
+    pool_books_count = sum(
+        1
+        for t in enriched_all
+        if t.get("enabled") and not t.get("is_finished") and float(t.get("progress_pct") or 0.0) < 100.0
+    )
+    idle_random = {
+        "enabled": bool(smart_cfg.get("smart_plan_enabled") and smart_cfg.get("smart_strategy") == "idle_random"),
+        "daily_hours": round(int(smart_cfg.get("smart_daily_budget_minutes") or 120) / 60.0, 2),
+        "daily_budget_minutes": int(smart_cfg.get("smart_daily_budget_minutes") or 120),
+        "allocated_minutes": sum(int(s.get("planned_minutes") or 0) for s in enriched_slices if s.get("status") != "skipped"),
+        "pool_books_count": pool_books_count,
+        "next_slice": next((s for s in enriched_slices if s.get("status") == "pending"), None),
+    }
+
     daily_goal_minutes = int(cfg.get("daily_goal_minutes") or settings.default_daily_goal_minutes)
     panel_pwd = cfg.get("panel_password") or settings.panel_password
     return {
@@ -777,12 +1099,14 @@ async def get_dashboard(_: str = Depends(require_panel_auth)):
         "ports": {"mobile": settings.mobile_port, "desktop": settings.desktop_port},
         "server_time_ms": int(time.time() * 1000),
         "running_tasks": running,
+        "progress_books": progress_books[:12],
+        "idle_random": idle_random,
         "alert_tasks": failed[:2],
         "tasks_count": len(tasks),
         "books_count": len(books),
         "recent_logs": [_enrich_log(l) for l in logs[:10]],
         "guard": guard_state,
-        "smart_plan_today": [_enrich_slice(s) for s in today_slices],
+        "smart_plan_today": enriched_slices,
     }
 
 

@@ -63,9 +63,9 @@ class _PlannerPageState extends State<PlannerPage> {
                   children: [
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('启用多书每日自动排程', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
+                      title: const Text('启用多书每日自动排程', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                       subtitle: Text(
-                        '今日目标 ${sp.dailyBudgetMinutes} 分钟 · 已安排 ${sp.allocatedMinutes} 分钟',
+                        '今日目标 ${fmtDurationHours(sp.dailyBudgetMinutes)} · 已安排 ${fmtDurationHours(sp.allocatedMinutes)}',
                         style: tabularText.copyWith(fontSize: 12, color: muted),
                       ),
                       value: sp.enabled,
@@ -93,6 +93,7 @@ class _PlannerPageState extends State<PlannerPage> {
                             initialValue: sp.strategy,
                             decoration: const InputDecoration(labelText: '多书分配策略', isDense: true),
                             items: const [
+                              DropdownMenuItem(value: 'idle_random', child: Text('空闲随机穿插（推荐）')),
                               DropdownMenuItem(value: 'deadline', child: Text('按截止天数冲刺')),
                               DropdownMenuItem(value: 'weighted', child: Text('按权重比例分配')),
                               DropdownMenuItem(value: 'sequential', child: Text('按优先级逐本刷完')),
@@ -154,7 +155,7 @@ class _PlannerPageState extends State<PlannerPage> {
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text('$tStr · ${sl.bookTitle}', style: tabularText.copyWith(fontWeight: FontWeight.w500, fontSize: 13)),
-                            subtitle: Text('${sl.plannedMinutes} 分钟 · ${sl.slotLabel} (${sl.statusLabel})', style: TextStyle(fontSize: 11.5, color: muted)),
+                            subtitle: Text('${fmtDurationHours(sl.plannedMinutes)} · ${sl.slotLabel} (${sl.statusLabel})', style: TextStyle(fontSize: 11.5, color: muted)),
                             trailing: sl.id > 0 && sl.status == 'pending'
                                 ? TextButton(
                                     onPressed: () async {
@@ -201,7 +202,7 @@ class _PlannerPageState extends State<PlannerPage> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${t.targetMinutes} 分钟 · ${fmtWords(t.totalWords)} (${t.progressPct.toStringAsFixed(1)}%)',
+                            '单次 ${fmtDurationHours(t.targetMinutes)} · ${fmtWords(t.totalWords)} (${t.progressPct.toStringAsFixed(1)}%)',
                             style: tabularText.copyWith(fontSize: 12, color: muted),
                           ),
                           const SizedBox(height: 10),

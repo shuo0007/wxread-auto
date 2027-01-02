@@ -111,3 +111,124 @@ def test_v2_smart_plan_guard_estimate_telemetry_and_backup(tmp_path, monkeypatch
         assert delivered >= 1
         assert q.get_nowait()["event"] == "test_ev"
         event_bus.unsubscribe(q)
+
+
+def test_v31_analyze_mark_finish_book_detail_and_idle_random(tmp_path, monkeypatch):
+    import asyncio
+    from app.api import routes as api_routes
+    from app.models import repository as repo
+
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "jwt_secret", "")
+
+    class FakeClient:
+        def __init__(self):
+            self.marked = []
+
+        async def get_book_info(self, book_id: str):
+            return {"bookId": book_id, "title": "蛊真人", "totalWords": 7_337_000, "chapterSize": 2334, "finished": 0}
+
+        async def get_chapter_infos(self, book_id: str):
+            return [
+                {"chapterUid": 1, "chapterIdx": 1, "title": "第一章", "wordCount": 3_000_000, "paid": 1},
+                {"chapterUid": 2, "chapterIdx": 2, "title": "第二章", "wordCount": 4_337_000, "paid": 1},
+            ]
+
+        async def get_progress(self, book_id: str):
+            return {"book": {"chapterUid": 1, "chapterIdx": 1, "chapterOffset": 440_220, "progress": 6, "updateTime": 1767300000, "readingTime": 18000}}
+
+        async def mark_book_finish(self, book_id: str, cancel: bool = False):
+            self.marked.append((book_id, cancel))
+            return {"succ": 1}
+
+    fake = FakeClient()
+
+    async def fake_get_client(acct=None):
+        a = acct or await repo.get_primary_account()
+        return fake, a
+
+    monkeypatch.setattr(api_routes, "_get_client_for_account", fake_get_client)
+    monkeypatch.setattr(api_routes.client_registry, "get_client", lambda acct, wrpa: asyncio.sleep(0, result=fake))
+
+    with TestClient(app) as client:
+        r_login = client.post("/api/panel/login", json={"password": settings.panel_password})
+        hdr = {"Authorization": f"Bearer {r_login.json()['token']}"}
+
+        # Seed account + cached book + detailed run log
+        async def _seed():
+            aid = await repo.upsert_account("938976076", "测试书友", {"wr_vid": "938976076", "wr_skey": "abc"}, {"preset_id": "win11_edge_131"}, "valid")
+            await repo.save_books_cache(aid, [{
+                "bookId": "32088687",
+                "title": "蛊真人",
+                "author": "蛊真人",
+                "cover": "https://example.com/c.jpg",
+                "totalWords": 0,
+                "progressInfo": {"progress": 6, "readingTime": 18000},
+                "archives": ["网文"],
+            }])
+            return aid
+
+        aid = asyncio.run(_seed())
+
+        # 1. Regression test for analyze_book 500 TypeError bug + progress preservation
+        r_an = client.post("/api/books/32088687/analyze", headers=hdr)
+        assert r_an.status_code == 200
+        aj = r_an.json()
+        assert aj["total_words"] == 7_337_000
+        assert aj["progress_pct"] >= 6.0
+        assert aj["cloud_reading_time"] == 18000
+
+        # 2. Create task & detailed run_log, verify /api/books/{id}/detail
+        r_t = client.post("/api/tasks", headers=hdr, json={
+            "book_id": "32088687", "book_title": "蛊真人", "target_minutes": 300,
+            "schedule_type": "manual", "words_per_hour": 4.0, "in_smart_plan": False,
+        })
+        assert r_t.status_code == 200
+        tid = r_t.json()["task"]["id"]
+
+        async def _seed_log():
+            lid = await repo.create_run_log(tid, aid, "32088687", "蛊真人", start_chapter_idx=120, start_progress_pct=6.0, words_per_hour=4.0, trigger_source="idle_random")
+            await repo.update_run_log(lid, 18000, 600, "completed", "", end_chapter_idx=185, end_chapter_title="第一百八十五章", end_progress_pct=8.8, words_advanced=200000)
+
+        asyncio.run(_seed_log())
+
+        r_det = client.get("/api/books/32088687/detail", headers=hdr)
+        assert r_det.status_code == 200
+        dj = r_det.json()
+        assert dj["book"]["total_words"] == 7_337_000
+        assert dj["summary"]["total_seconds"] == 18000
+        assert dj["summary"]["total_words_advanced"] == 200000
+        assert len(dj["logs"]) == 1
+        assert dj["logs"][0]["start_chapter_idx"] == 120
+        assert dj["logs"][0]["end_chapter_idx"] == 185
+        assert dj["logs"][0]["trigger_source_label"] == "空闲随机"
+
+        # 3. Idle-random quick toggle API + dashboard progress_books & idle_random summary
+        r_ir = client.post("/api/smart-plan/idle-random", headers=hdr, json={"enabled": True, "daily_hours": 4.0})
+        assert r_ir.status_code == 200
+        irj = r_ir.json()
+        assert irj["enabled"] is True
+        assert irj["daily_hours"] == 4.0
+        assert irj["pool_books_count"] == 1
+
+        r_dash = client.get("/api/dashboard", headers=hdr)
+        assert r_dash.status_code == 200
+        dashj = r_dash.json()
+        assert dashj["idle_random"]["enabled"] is True
+        assert len(dashj["progress_books"]) == 1
+        assert dashj["progress_books"][0]["book_id"] == "32088687"
+        assert dashj["progress_books"][0]["total_words"] == 7_337_000
+
+        # 4. Long-press Mark Finished (official + local + disables task) and Unmark
+        r_mf = client.post("/api/books/32088687/mark-finish", headers=hdr, json={"finished": True, "sync_official": True})
+        assert r_mf.status_code == 200
+        assert r_mf.json()["is_finished"] is True
+        assert r_mf.json()["official_synced"] is True
+        assert ("32088687", False) in fake.marked
+        tasks_after = client.get("/api/tasks", headers=hdr).json()["tasks"]
+        assert tasks_after[0]["enabled"] == 0 and tasks_after[0]["is_finished"] == 1
+
+        r_un = client.post("/api/books/32088687/mark-finish", headers=hdr, json={"finished": False, "sync_official": True})
+        assert r_un.status_code == 200
+        assert r_un.json()["is_finished"] is False
+        assert ("32088687", True) in fake.marked

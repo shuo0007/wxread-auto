@@ -133,7 +133,9 @@ def plan_daily_allocations(
 
     eligible: list[dict[str, Any]] = []
     for t in tasks:
-        if not t.get("enabled") or not t.get("in_smart_plan"):
+        if not t.get("enabled"):
+            continue
+        if strategy != "idle_random" and not t.get("in_smart_plan"):
             continue
         b = books_map.get(str(t["book_id"])) or {}
         if int(b.get("is_finished") or 0) == 1 or float(t.get("progress_pct") or 0.0) >= 100.0:
@@ -157,6 +159,7 @@ def plan_daily_allocations(
             "weight": max(1, int(t.get("weight") or 10)),
             "priority": int(t.get("priority") or 100),
             "target_finish_days": max(0, int(t.get("target_finish_days") or 0)),
+            "configured_minutes": max(15, int(t.get("target_minutes") or 60)),
         })
 
     # Step 1: Allocate budget minutes per book with per-book remaining cap & surplus redistribution
@@ -173,12 +176,16 @@ def plan_daily_allocations(
                 alloc_by_tid[int(e["task"]["id"])] = take
                 rem_budget -= take
         else:
-            # deadline or weighted: iterative proportional allocation with cap + surplus roll
+            # deadline, weighted, or idle_random: iterative proportional allocation with cap + surplus roll
             active = list(eligible)
+            rand_jitter = {int(e["task"]["id"]): rng.uniform(0.75, 1.25) for e in eligible}
             while active and rem_budget > 0:
                 scores: list[tuple[dict[str, Any], float]] = []
                 for e in active:
-                    if strategy == "deadline":
+                    tid = int(e["task"]["id"])
+                    if strategy == "idle_random":
+                        score = max(10.0, float(e["configured_minutes"]) * rand_jitter[tid])
+                    elif strategy == "deadline":
                         days = e["target_finish_days"] if e["target_finish_days"] > 0 else 14
                         score = max(1.0, e["max_need_min"] / float(days))
                     else:
@@ -218,9 +225,14 @@ def plan_daily_allocations(
                     break
                 active = next_active
 
-    # Step 2: Split each book's allocated minutes into natural [slice_min, slice_max] chunks & interleave
+    # Step 2: Split each book's allocated minutes into natural chunks & interleave
+    eff_slice_min = max(25, slice_min) if strategy == "idle_random" else slice_min
+    eff_slice_max = max(55, slice_max) if strategy == "idle_random" else slice_max
     book_chunks: list[list[dict[str, Any]]] = []
-    for e in sorted(eligible, key=lambda x: (x["priority"], int(x["task"]["id"]))):
+    ordered_for_chunks = sorted(eligible, key=lambda x: (x["priority"], int(x["task"]["id"])))
+    if strategy == "idle_random":
+        rng.shuffle(ordered_for_chunks)
+    for e in ordered_for_chunks:
         tid = int(e["task"]["id"])
         mins = alloc_by_tid.get(tid, 0)
         if mins <= 0:
@@ -228,12 +240,12 @@ def plan_daily_allocations(
         chunks: list[dict[str, Any]] = []
         left = mins
         while left > 0:
-            if left <= slice_max:
+            if left <= eff_slice_max:
                 dur = left
-            elif left < slice_min * 2:
+            elif left < eff_slice_min * 2:
                 dur = left // 2
             else:
-                dur = rng.randint(slice_min, slice_max)
+                dur = rng.randint(eff_slice_min, eff_slice_max)
             planned_words = int(round((e["wph"] * 10000.0 / 60.0) * dur))
             chunks.append({
                 "task_id": tid,
@@ -248,14 +260,26 @@ def plan_daily_allocations(
 
     interleaved: list[dict[str, Any]] = []
     while any(book_chunks):
-        for q in book_chunks:
-            if q:
+        if strategy == "idle_random":
+            non_empty = [q for q in book_chunks if q]
+            rng.shuffle(non_empty)
+            for q in non_empty:
                 interleaved.append(q.pop(0))
+        else:
+            for q in book_chunks:
+                if q:
+                    interleaved.append(q.pop(0))
 
     # Step 3: Pack interleaved slices into remaining allowed windows with natural breaks & jitter
     now_min = now.hour * 60 + now.minute + 1
     windows = compute_effective_windows(slots, eff_dnd, after_minute=now_min)
     slot_capacity = sum(e - s for s, e, _ in windows)
+
+    # For idle_random, scatter chunks naturally across the entire available idle capacity
+    # with mandatory 15-45 min breaks whenever capacity permits (avoiding continuous marathon brushing)
+    total_chunk_mins = sum(c["planned_minutes"] for c in interleaved)
+    spare_mins = max(0, slot_capacity - total_chunk_mins)
+    avg_idle_gap = (spare_mins // max(1, len(interleaved) + 1)) if strategy == "idle_random" else 0
 
     slices: list[dict[str, Any]] = []
     w_idx = 0
@@ -270,9 +294,31 @@ def plan_daily_allocations(
             if cursor < ws:
                 cursor = ws
                 first_in_window = True
-            gap = rng.randint(2, 6) if first_in_window else rng.randint(6, 14)
-            # Only apply jitter gap if room allows; otherwise start flush so we don't waste tight windows
-            start_m = cursor + gap if (cursor + gap + dur <= we) else cursor
+            if strategy == "idle_random":
+                if first_in_window:
+                    max_lead = min(25, max(5, avg_idle_gap))
+                    gap = rng.randint(3, max(4, max_lead))
+                else:
+                    hi = min(45, max(20, avg_idle_gap + 10))
+                    lo = min(15, hi)
+                    gap = rng.randint(lo, max(lo, hi))
+            else:
+                gap = rng.randint(2, 6) if first_in_window else rng.randint(6, 14)
+            # Only apply jitter gap if room allows; for idle_random never smash back-to-back if another window exists
+            if cursor + gap + dur <= we:
+                start_m = cursor + gap
+            elif strategy == "idle_random" and not first_in_window:
+                if cursor + 15 + dur <= we:
+                    start_m = cursor + 15
+                elif w_idx + 1 < len(windows):
+                    w_idx += 1
+                    first_in_window = True
+                    cursor = windows[w_idx][0]
+                    continue
+                else:
+                    start_m = cursor
+            else:
+                start_m = cursor
             if start_m + dur <= we:
                 start_dt = datetime(now.year, now.month, now.day, start_m // 60, start_m % 60, tzinfo=SHANGHAI_TZ)
                 slices.append({
@@ -394,7 +440,7 @@ class TimeAllocatorService:
                 items["guard_dnd_slots_json"] = json.dumps(SMART_PRESETS[preset_key]["dnd_slots"], ensure_ascii=False)
         if "smart_plan_enabled" in updates and updates["smart_plan_enabled"] is not None:
             items["smart_plan_enabled"] = "1" if updates["smart_plan_enabled"] else "0"
-        if "smart_strategy" in updates and updates["smart_strategy"] in ("deadline", "weighted", "sequential"):
+        if "smart_strategy" in updates and updates["smart_strategy"] in ("deadline", "weighted", "sequential", "idle_random"):
             items["smart_strategy"] = str(updates["smart_strategy"])
         if "smart_daily_budget_minutes" in updates and updates["smart_daily_budget_minutes"] is not None:
             items["smart_daily_budget_minutes"] = str(max(15, min(1080, int(updates["smart_daily_budget_minutes"]))))

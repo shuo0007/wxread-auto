@@ -43,6 +43,12 @@ class NativeGuardBridge {
     } catch (_) {}
   }
 
+  static Future<void> openAccessibilitySettings() async {
+    try {
+      await _channel.invokeMethod('openAccessibilitySettings');
+    } catch (_) {}
+  }
+
   static Future<void> setAutoStartGuard(bool enabled) async {
     try {
       await _channel.invokeMethod('setAutoStartGuard', {'enabled': enabled});

@@ -81,6 +81,15 @@ class WxReadApiClient {
 
   Future<Map<String, dynamic>> analyzeBook(String bookId) => _req('POST', '/books/${Uri.encodeComponent(bookId)}/analyze');
 
+  Future<BookDetailData> fetchBookDetail(String bookId, {int limit = 100}) async =>
+      BookDetailData.fromJson(await _req('GET', '/books/${Uri.encodeComponent(bookId)}/detail?limit=$limit'));
+
+  Future<Map<String, dynamic>> markBookFinished(String bookId, {required bool finished, bool syncOfficial = true}) =>
+      _req('POST', '/books/${Uri.encodeComponent(bookId)}/mark-finish', body: {
+        'finished': finished,
+        'sync_official': syncOfficial,
+      });
+
   Future<List<TaskItem>> fetchTasks() async {
     final res = await _req('GET', '/tasks');
     return (res['tasks'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(TaskItem.fromJson).toList();
@@ -99,6 +108,12 @@ class WxReadApiClient {
   Future<SmartPlanData> fetchSmartPlan() async => SmartPlanData.fromJson(await _req('GET', '/smart-plan'));
   Future<void> updateSmartPlan(Map<String, dynamic> body) => _req('PUT', '/smart-plan', body: body);
   Future<void> rebuildSmartPlan() => _req('POST', '/smart-plan/rebuild');
+  Future<Map<String, dynamic>> updateIdleRandom({bool? enabled, double? dailyHours, bool reshuffle = false}) =>
+      _req('POST', '/smart-plan/idle-random', body: {
+        if (enabled != null) 'enabled': enabled,
+        if (dailyHours != null) 'daily_hours': dailyHours,
+        'reshuffle': reshuffle,
+      });
   Future<void> skipSlice(int id) => _req('POST', '/smart-plan/slices/$id/skip');
 
   Future<GuardState> muteGuard({int minutes = 0, String source = 'manual'}) async =>

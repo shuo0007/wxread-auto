@@ -244,6 +244,7 @@ async def update_book_progress_meta(
     current_offset: int | None = None,
     is_finished: int | None = None,
     add_reading_seconds: int = 0,
+    min_reading_seconds: int = 0,
     db_path: str | None = None,
 ) -> None:
     sets: list[str] = []
@@ -260,13 +261,13 @@ async def update_book_progress_meta(
     if progress_pct is not None:
         sets.append("progress_pct=?")
         vals.append(round(max(0.0, min(100.0, float(progress_pct))), 2))
-    if current_chapter_uid is not None:
+    if current_chapter_uid is not None and current_chapter_uid > 0:
         sets.append("current_chapter_uid=?")
         vals.append(int(current_chapter_uid))
-    if current_chapter_idx is not None:
+    if current_chapter_idx is not None and current_chapter_idx > 0:
         sets.append("current_chapter_idx=?")
         vals.append(int(current_chapter_idx))
-    if current_offset is not None:
+    if current_offset is not None and current_offset >= 0:
         sets.append("current_offset=?")
         vals.append(max(0, int(current_offset)))
     if is_finished is not None:
@@ -275,12 +276,65 @@ async def update_book_progress_meta(
     if add_reading_seconds > 0:
         sets.append("reading_time=reading_time+?")
         vals.append(int(add_reading_seconds))
+    elif min_reading_seconds > 0:
+        sets.append("reading_time=MAX(reading_time, ?)")
+        vals.append(int(min_reading_seconds))
     if not sets:
         return
     vals.append(str(book_id))
 
     async def _op(conn: aiosqlite.Connection) -> None:
         await conn.execute(f"UPDATE books_cache SET {', '.join(sets)} WHERE book_id=?", vals)
+
+    await with_write(_op, db_path=db_path)
+
+
+async def list_books_missing_words(account_id: int | None = None, db_path: str | None = None) -> list[str]:
+    async def _op(conn: aiosqlite.Connection) -> list[str]:
+        if account_id is not None:
+            cur = await conn.execute(
+                "SELECT book_id FROM books_cache WHERE account_id=? AND total_words <= 0 ORDER BY reading_time DESC, synced_at DESC",
+                (account_id,),
+            )
+        else:
+            cur = await conn.execute(
+                "SELECT book_id FROM books_cache WHERE total_words <= 0 ORDER BY reading_time DESC, synced_at DESC"
+            )
+        return [str(r["book_id"]) for r in await cur.fetchall()]
+
+    return await with_read(_op, db_path=db_path)
+
+
+async def mark_book_finished_local(book_id: str, finished: bool, db_path: str | None = None) -> None:
+    now = utc_now_iso()
+    bid = str(book_id)
+
+    async def _op(conn: aiosqlite.Connection) -> None:
+        if finished:
+            await conn.execute(
+                "UPDATE books_cache SET is_finished=1, progress=100, progress_pct=100.0 WHERE book_id=?",
+                (bid,),
+            )
+            await conn.execute(
+                "UPDATE read_tasks SET progress_pct=100.0, enabled=0, updated_at=? WHERE book_id=?",
+                (now, bid),
+            )
+        else:
+            await conn.execute(
+                """UPDATE books_cache
+                   SET is_finished=0,
+                       progress=CASE WHEN progress >= 100 THEN 99 ELSE progress END,
+                       progress_pct=CASE WHEN progress_pct >= 100.0 THEN 99.0 ELSE progress_pct END
+                   WHERE book_id=?""",
+                (bid,),
+            )
+            await conn.execute(
+                """UPDATE read_tasks
+                   SET progress_pct=CASE WHEN progress_pct >= 100.0 THEN 99.0 ELSE progress_pct END,
+                       updated_at=?
+                   WHERE book_id=?""",
+                (now, bid),
+            )
 
     await with_write(_op, db_path=db_path)
 
@@ -482,34 +536,113 @@ async def delete_task(task_id: int, db_path: str | None = None) -> None:
     await with_write(_op, db_path=db_path)
 
 
-async def create_run_log(task_id: int, account_id: int, book_id: str, book_title: str, db_path: str | None = None) -> int:
+async def create_run_log(
+    task_id: int,
+    account_id: int,
+    book_id: str,
+    book_title: str,
+    start_chapter_idx: int = 0,
+    start_progress_pct: float = 0.0,
+    words_per_hour: float = 0.0,
+    trigger_source: str = "manual",
+    db_path: str | None = None,
+) -> int:
     async def _op(conn: aiosqlite.Connection) -> int:
         cur = await conn.execute(
-            """INSERT INTO run_logs (task_id, account_id, book_id, book_title, started_at, status)
-               VALUES (?, ?, ?, ?, ?, 'running')""",
-            (task_id, account_id, str(book_id), book_title, utc_now_iso()),
+            """INSERT INTO run_logs (
+                   task_id, account_id, book_id, book_title, started_at, status,
+                   start_chapter_idx, end_chapter_idx, start_progress_pct, end_progress_pct,
+                   words_per_hour, trigger_source
+               ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)""",
+            (
+                task_id,
+                account_id,
+                str(book_id),
+                book_title,
+                utc_now_iso(),
+                int(start_chapter_idx or 0),
+                int(start_chapter_idx or 0),
+                round(float(start_progress_pct or 0.0), 2),
+                round(float(start_progress_pct or 0.0), 2),
+                round(float(words_per_hour or 0.0), 2),
+                str(trigger_source or "manual"),
+            ),
         )
         return int(cur.lastrowid)
 
     return await with_write(_op, db_path=db_path)
 
 
-async def update_run_log_progress(log_id: int, actual_seconds: int, rounds: int, db_path: str | None = None) -> None:
+async def update_run_log_progress(
+    log_id: int,
+    actual_seconds: int,
+    rounds: int,
+    start_chapter_idx: int | None = None,
+    end_chapter_idx: int | None = None,
+    end_chapter_title: str | None = None,
+    start_progress_pct: float | None = None,
+    end_progress_pct: float | None = None,
+    words_advanced: int | None = None,
+    db_path: str | None = None,
+) -> None:
+    sets = ["actual_seconds=?", "rounds=?"]
+    vals: list[Any] = [int(actual_seconds), int(rounds)]
+    if start_chapter_idx is not None:
+        sets.append("start_chapter_idx=?")
+        vals.append(int(start_chapter_idx))
+    if end_chapter_idx is not None:
+        sets.append("end_chapter_idx=?")
+        vals.append(int(end_chapter_idx))
+    if end_chapter_title is not None:
+        sets.append("end_chapter_title=?")
+        vals.append(str(end_chapter_title)[:120])
+    if start_progress_pct is not None:
+        sets.append("start_progress_pct=?")
+        vals.append(round(float(start_progress_pct), 2))
+    if end_progress_pct is not None:
+        sets.append("end_progress_pct=?")
+        vals.append(round(float(end_progress_pct), 2))
+    if words_advanced is not None:
+        sets.append("words_advanced=?")
+        vals.append(max(0, int(words_advanced)))
+    vals.append(log_id)
+
     async def _op(conn: aiosqlite.Connection) -> None:
-        await conn.execute(
-            "UPDATE run_logs SET actual_seconds=?, rounds=? WHERE id=?",
-            (int(actual_seconds), int(rounds), log_id),
-        )
+        await conn.execute(f"UPDATE run_logs SET {', '.join(sets)} WHERE id=?", vals)
 
     await with_write(_op, db_path=db_path)
 
 
-async def update_run_log(log_id: int, actual_seconds: int, rounds: int, status: str, error_msg: str = "", db_path: str | None = None) -> None:
+async def update_run_log(
+    log_id: int,
+    actual_seconds: int,
+    rounds: int,
+    status: str,
+    error_msg: str = "",
+    end_chapter_idx: int | None = None,
+    end_chapter_title: str | None = None,
+    end_progress_pct: float | None = None,
+    words_advanced: int | None = None,
+    db_path: str | None = None,
+) -> None:
+    sets = ["ended_at=?", "actual_seconds=?", "rounds=?", "status=?", "error_msg=?"]
+    vals: list[Any] = [utc_now_iso(), int(actual_seconds), int(rounds), status, error_msg]
+    if end_chapter_idx is not None:
+        sets.append("end_chapter_idx=?")
+        vals.append(int(end_chapter_idx))
+    if end_chapter_title is not None:
+        sets.append("end_chapter_title=?")
+        vals.append(str(end_chapter_title)[:120])
+    if end_progress_pct is not None:
+        sets.append("end_progress_pct=?")
+        vals.append(round(float(end_progress_pct), 2))
+    if words_advanced is not None:
+        sets.append("words_advanced=?")
+        vals.append(max(0, int(words_advanced)))
+    vals.append(log_id)
+
     async def _op(conn: aiosqlite.Connection) -> None:
-        await conn.execute(
-            """UPDATE run_logs SET ended_at=?, actual_seconds=?, rounds=?, status=?, error_msg=? WHERE id=?""",
-            (utc_now_iso(), int(actual_seconds), int(rounds), status, error_msg, log_id),
-        )
+        await conn.execute(f"UPDATE run_logs SET {', '.join(sets)} WHERE id=?", vals)
 
     await with_write(_op, db_path=db_path)
 
@@ -521,6 +654,51 @@ async def list_run_logs(limit: int = 50, status: str | None = None, db_path: str
         else:
             cur = await conn.execute("SELECT * FROM run_logs ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(r) for r in await cur.fetchall()]
+
+    return await with_read(_op, db_path=db_path)
+
+
+async def list_book_run_logs(book_id: str, limit: int = 100, db_path: str | None = None) -> list[dict[str, Any]]:
+    async def _op(conn: aiosqlite.Connection) -> list[dict[str, Any]]:
+        cur = await conn.execute(
+            "SELECT * FROM run_logs WHERE book_id=? ORDER BY id DESC LIMIT ?",
+            (str(book_id), max(1, min(300, int(limit)))),
+        )
+        return [dict(r) for r in await cur.fetchall()]
+
+    return await with_read(_op, db_path=db_path)
+
+
+async def get_book_reading_summary(book_id: str, db_path: str | None = None) -> dict[str, Any]:
+    async def _op(conn: aiosqlite.Connection) -> dict[str, Any]:
+        cur = await conn.execute(
+            """SELECT COUNT(*) AS total_sessions,
+                      SUM(CASE WHEN status IN ('completed', 'stopped', 'running') THEN 1 ELSE 0 END) AS valid_sessions,
+                      COALESCE(SUM(actual_seconds), 0) AS total_seconds,
+                      COALESCE(SUM(rounds), 0) AS total_rounds,
+                      COALESCE(SUM(words_advanced), 0) AS total_words_advanced,
+                      MAX(started_at) AS last_run_at
+               FROM run_logs WHERE book_id=?""",
+            (str(book_id),),
+        )
+        row = await cur.fetchone()
+        if not row:
+            return {
+                "total_sessions": 0,
+                "valid_sessions": 0,
+                "total_seconds": 0,
+                "total_rounds": 0,
+                "total_words_advanced": 0,
+                "last_run_at": "",
+            }
+        return {
+            "total_sessions": int(row["total_sessions"] or 0),
+            "valid_sessions": int(row["valid_sessions"] or 0),
+            "total_seconds": int(row["total_seconds"] or 0),
+            "total_rounds": int(row["total_rounds"] or 0),
+            "total_words_advanced": int(row["total_words_advanced"] or 0),
+            "last_run_at": str(row["last_run_at"] or ""),
+        }
 
     return await with_read(_op, db_path=db_path)
 

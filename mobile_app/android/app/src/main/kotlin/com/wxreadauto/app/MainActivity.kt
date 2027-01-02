@@ -41,6 +41,7 @@ class MainActivity : FlutterActivity() {
                                 "notification" to hasNotificationPermission(),
                                 "batteryIgnored" to isIgnoringBatteryOptimizations(),
                                 "usageAccess" to hasUsageAccessPermission(),
+                                "accessibilityEnabled" to isAccessibilityServiceEnabled(),
                                 "guardRunning" to WeReadGuardService.isRunning,
                                 "autoStartEnabled" to prefs.getBoolean(KEY_AUTO_START_GUARD, true)
                             )
@@ -69,6 +70,10 @@ class MainActivity : FlutterActivity() {
                     "hasUsagePermission" -> result.success(hasUsageAccessPermission())
                     "openUsageSettings" -> {
                         openUsageAccessSettings()
+                        result.success(true)
+                    }
+                    "openAccessibilitySettings" -> {
+                        openAccessibilitySettings()
                         result.success(true)
                     }
                     "setAutoStartGuard" -> {
@@ -188,6 +193,30 @@ class MainActivity : FlutterActivity() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(fallback)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        return try {
+            val enabled = Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            val target = "$packageName/${WeReadAccessibilityService::class.java.name}"
+            val shortTarget = "$packageName/.WeReadAccessibilityService"
+            enabled.split(':').any { it.equals(target, ignoreCase = true) || it.equals(shortTarget, ignoreCase = true) }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
         } catch (_: Throwable) {
         }
     }

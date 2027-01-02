@@ -204,14 +204,15 @@ export default function SettingsPage({
 
           <div>
             <label className="mb-1 block text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-              每日阅读目标（分钟）
+              每日阅读目标（小时）
             </label>
             <input
               type="number"
-              min={5}
-              max={1440}
-              value={goal}
-              onChange={(e) => setGoal(Number(e.target.value || 60))}
+              step="0.5"
+              min={0.5}
+              max={24}
+              value={Number((goal / 60).toFixed(1))}
+              onChange={(e) => setGoal(Math.max(30, Math.min(1440, Math.round(Number(e.target.value || 1) * 60))))}
               className="ctrl-input font-mono-num"
             />
           </div>

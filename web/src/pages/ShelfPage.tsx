@@ -14,9 +14,10 @@ interface ShelfPageProps {
   loading: boolean;
   onQuickStart: (book: BookItem) => void;
   onConfigure: (book: BookItem) => void;
+  onOpenDetail: (bookId: string) => void;
 }
 
-export default function ShelfPage({ books, loading, onQuickStart, onConfigure }: ShelfPageProps) {
+export default function ShelfPage({ books, loading, onQuickStart, onConfigure, onOpenDetail }: ShelfPageProps) {
   const qc = useQueryClient();
   const toast = useToast();
   const parentRef = useRef<HTMLDivElement>(null);
@@ -58,7 +59,7 @@ export default function ShelfPage({ books, loading, onQuickStart, onConfigure }:
   const rowVirtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 92,
+    estimateSize: () => 82,
     overscan: 8,
   });
 
@@ -177,11 +178,13 @@ export default function ShelfPage({ books, loading, onQuickStart, onConfigure }:
           <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
             {rowVirtualizer.getVirtualItems().map((vRow) => {
               const b = filtered[vRow.index];
-              const pr = Math.max(0, Math.min(100, Number(b.progress_pct ?? b.progress ?? 0)));
+              const isFin = Boolean(b.is_finished);
+              const pr = isFin ? 100 : Math.max(0, Math.min(100, Number(b.progress_pct ?? b.progress ?? 0)));
               const busy = startingId === b.book_id;
               return (
                 <div
                   key={b.book_id}
+                  onClick={() => onOpenDetail(b.book_id)}
                   style={{
                     position: 'absolute',
                     top: 0,
@@ -191,14 +194,14 @@ export default function ShelfPage({ books, loading, onQuickStart, onConfigure }:
                     transform: `translateY(${vRow.start}px)`,
                     borderBottom: vRow.index === filtered.length - 1 ? 'none' : '1px solid var(--border-hairline)',
                   }}
-                  className="flex items-center gap-3.5 px-4"
+                  className="flex cursor-pointer items-center gap-3 px-4 transition-colors hover:bg-[var(--bg-subtle)]"
                 >
                   {/* Cover */}
                   <div
-                    className="relative h-[64px] w-[46px] shrink-0 overflow-hidden rounded-md"
+                    className="relative h-[56px] w-[40px] shrink-0 overflow-hidden rounded-md"
                     style={{ backgroundColor: coverColor(b.book_id) }}
                   >
-                    <span className="absolute inset-0 flex items-center justify-center text-[15px] font-semibold text-white">
+                    <span className="absolute inset-0 flex items-center justify-center text-[14px] font-semibold text-white">
                       {(b.title || '书').slice(0, 1)}
                     </span>
                     {b.cover_url && (
@@ -216,13 +219,29 @@ export default function ShelfPage({ books, loading, onQuickStart, onConfigure }:
 
                   {/* Info */}
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[14px] font-semibold">{b.title}</div>
-                    <div className="font-mono-num mt-0.5 truncate text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[13.5px] font-semibold">{b.title}</span>
+                      {isFin && (
+                        <span
+                          className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{ backgroundColor: 'var(--ok-soft)', color: 'var(--ok)' }}
+                        >
+                          已读完
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono-num mt-0.5 truncate text-[11.5px]" style={{ color: 'var(--ink-secondary)' }}>
                       {b.author || '未知作者'} · {fmtWords(b.total_words)}
                     </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <div className="gpu-progress-track max-w-[160px]">
-                        <div className="gpu-progress-fill" style={{ transform: `scaleX(${(pr / 100).toFixed(3)})` }} />
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <div className="gpu-progress-track max-w-[150px]">
+                        <div
+                          className="gpu-progress-fill"
+                          style={{
+                            transform: `scaleX(${(pr / 100).toFixed(3)})`,
+                            backgroundColor: isFin ? 'var(--ok)' : 'var(--accent)',
+                          }}
+                        />
                       </div>
                       <span className="font-mono-num text-[11px]" style={{ color: 'var(--ink-tertiary)' }}>
                         {pr.toFixed(0)}%
@@ -230,24 +249,25 @@ export default function ShelfPage({ books, loading, onQuickStart, onConfigure }:
                     </div>
                   </div>
 
-                  {/* Actions */}
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  {/* Slim Actions */}
+                  <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => handleQuickStartClick(b)}
-                      className="ctrl-btn ctrl-btn-primary h-8 px-3 text-[12px]"
+                      className="ctrl-btn ctrl-btn-primary h-7 px-2.5 text-[12px]"
                     >
-                      <Play size={12} weight="fill" />
-                      {busy ? '启动中' : '直接开刷'}
+                      <Play size={11} weight="fill" />
+                      {busy ? '...' : '开刷'}
                     </button>
                     <button
                       type="button"
                       onClick={() => onConfigure(b)}
-                      className="ctrl-btn ctrl-btn-secondary h-8 px-2.5 text-[12px]"
+                      className="ctrl-btn ctrl-btn-secondary h-7 w-7 p-0 sm:w-auto sm:px-2.5 sm:text-[12px]"
+                      aria-label="精细配置"
                     >
                       <SlidersHorizontal size={13} />
-                      <span className="hidden sm:inline">精细配置</span>
+                      <span className="hidden sm:inline">配置</span>
                     </button>
                   </div>
                 </div>

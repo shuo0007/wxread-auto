@@ -4,6 +4,7 @@ class PermissionSnapshot {
   final bool notification;
   final bool batteryIgnored;
   final bool usageAccess;
+  final bool accessibilityEnabled;
   final bool guardRunning;
   final bool autoStartEnabled;
 
@@ -11,6 +12,7 @@ class PermissionSnapshot {
     this.notification = false,
     this.batteryIgnored = false,
     this.usageAccess = false,
+    this.accessibilityEnabled = false,
     this.guardRunning = false,
     this.autoStartEnabled = true,
   });
@@ -26,6 +28,7 @@ class PermissionSnapshot {
       notification: m['notification'] == true,
       batteryIgnored: m['batteryIgnored'] == true,
       usageAccess: m['usageAccess'] == true,
+      accessibilityEnabled: m['accessibilityEnabled'] == true,
       guardRunning: m['guardRunning'] == true,
       autoStartEnabled: m['autoStartEnabled'] != false,
     );
@@ -135,6 +138,8 @@ class BookItem {
   final double progressPct;
   final int totalWords;
   final int chapterCount;
+  final int currentChapterIdx;
+  final int readingTime;
   final List<String> archives;
   final bool isFinished;
 
@@ -146,6 +151,8 @@ class BookItem {
     this.progressPct = 0,
     this.totalWords = 0,
     this.chapterCount = 0,
+    this.currentChapterIdx = 0,
+    this.readingTime = 0,
     this.archives = const [],
     this.isFinished = false,
   });
@@ -160,6 +167,8 @@ class BookItem {
       progressPct: pct,
       totalWords: (j['total_words'] as num?)?.toInt() ?? 0,
       chapterCount: (j['chapter_count'] as num?)?.toInt() ?? 0,
+      currentChapterIdx: (j['current_chapter_idx'] as num?)?.toInt() ?? 0,
+      readingTime: (j['reading_time'] as num?)?.toInt() ?? 0,
       archives: (j['archives'] as List<dynamic>? ?? []).map((e) => e.toString()).toList(),
       isFinished: (j['is_finished'] as num?)?.toInt() == 1 || j['is_finished'] == true,
     );
@@ -308,31 +317,222 @@ class SmartSlice {
 
 class RunLogItem {
   final int id;
+  final String bookId;
   final String bookTitle;
   final String startedAt;
+  final String endedAt;
   final int actualSeconds;
+  final int rounds;
   final String status;
   final String statusLabel;
   final String errorMsg;
+  final int startChapterIdx;
+  final int endChapterIdx;
+  final String endChapterTitle;
+  final double startProgressPct;
+  final double endProgressPct;
+  final int wordsAdvanced;
+  final double wordsPerHour;
+  final String triggerSource;
+  final String triggerSourceLabel;
 
   const RunLogItem({
     required this.id,
+    this.bookId = '',
     required this.bookTitle,
     required this.startedAt,
+    this.endedAt = '',
     required this.actualSeconds,
+    this.rounds = 0,
     required this.status,
     required this.statusLabel,
     this.errorMsg = '',
+    this.startChapterIdx = 0,
+    this.endChapterIdx = 0,
+    this.endChapterTitle = '',
+    this.startProgressPct = 0.0,
+    this.endProgressPct = 0.0,
+    this.wordsAdvanced = 0,
+    this.wordsPerHour = 0.0,
+    this.triggerSource = 'manual',
+    this.triggerSourceLabel = '手动开刷',
   });
 
   factory RunLogItem.fromJson(Map<String, dynamic> j) => RunLogItem(
         id: (j['id'] as num?)?.toInt() ?? 0,
+        bookId: (j['book_id'] ?? '').toString(),
         bookTitle: (j['book_title'] ?? j['book_id'] ?? '').toString(),
         startedAt: (j['started_at'] ?? '').toString(),
+        endedAt: (j['ended_at'] ?? '').toString(),
         actualSeconds: (j['actual_seconds'] as num?)?.toInt() ?? 0,
+        rounds: (j['rounds'] as num?)?.toInt() ?? 0,
         status: (j['status'] ?? 'completed').toString(),
         statusLabel: (j['status_label'] ?? statusLabelZh((j['status'] ?? '').toString())).toString(),
         errorMsg: (j['error_msg'] ?? '').toString(),
+        startChapterIdx: (j['start_chapter_idx'] as num?)?.toInt() ?? 0,
+        endChapterIdx: (j['end_chapter_idx'] as num?)?.toInt() ?? 0,
+        endChapterTitle: (j['end_chapter_title'] ?? '').toString(),
+        startProgressPct: (j['start_progress_pct'] as num?)?.toDouble() ?? 0.0,
+        endProgressPct: (j['end_progress_pct'] as num?)?.toDouble() ?? 0.0,
+        wordsAdvanced: (j['words_advanced'] as num?)?.toInt() ?? 0,
+        wordsPerHour: (j['words_per_hour'] as num?)?.toDouble() ?? 0.0,
+        triggerSource: (j['trigger_source'] ?? 'manual').toString(),
+        triggerSourceLabel: (j['trigger_source_label'] ?? triggerSourceLabelZh((j['trigger_source'] ?? 'manual').toString())).toString(),
+      );
+}
+
+class ProgressBookItem {
+  final String bookId;
+  final String bookTitle;
+  final String author;
+  final String coverUrl;
+  final int taskId;
+  final String status;
+  final String statusLabel;
+  final double progressPct;
+  final int totalWords;
+  final int remainingWords;
+  final int currentChapterIdx;
+  final int chapterCount;
+  final double wordsPerHour;
+  final int targetMinutes;
+  final double etaHours;
+  final bool isFinished;
+  final int elapsedSeconds;
+  final String lastRunAt;
+  final String lastError;
+
+  const ProgressBookItem({
+    required this.bookId,
+    required this.bookTitle,
+    this.author = '',
+    this.coverUrl = '',
+    this.taskId = 0,
+    this.status = 'idle',
+    this.statusLabel = '空闲中',
+    this.progressPct = 0.0,
+    this.totalWords = 0,
+    this.remainingWords = 0,
+    this.currentChapterIdx = 0,
+    this.chapterCount = 0,
+    this.wordsPerHour = 4.0,
+    this.targetMinutes = 60,
+    this.etaHours = 0.0,
+    this.isFinished = false,
+    this.elapsedSeconds = 0,
+    this.lastRunAt = '',
+    this.lastError = '',
+  });
+
+  bool get isActive => status == 'running' || status == 'queued' || status == 'stopping' || status == 'yielding';
+
+  factory ProgressBookItem.fromJson(Map<String, dynamic> j) => ProgressBookItem(
+        bookId: (j['book_id'] ?? '').toString(),
+        bookTitle: (j['book_title'] ?? '').toString(),
+        author: (j['author'] ?? '').toString(),
+        coverUrl: (j['cover_url'] ?? '').toString(),
+        taskId: (j['task_id'] as num?)?.toInt() ?? 0,
+        status: (j['status'] ?? 'idle').toString(),
+        statusLabel: (j['status_label'] ?? statusLabelZh((j['status'] ?? 'idle').toString())).toString(),
+        progressPct: (j['progress_pct'] as num?)?.toDouble() ?? 0.0,
+        totalWords: (j['total_words'] as num?)?.toInt() ?? 0,
+        remainingWords: (j['remaining_words'] as num?)?.toInt() ?? 0,
+        currentChapterIdx: (j['current_chapter_idx'] as num?)?.toInt() ?? 0,
+        chapterCount: (j['chapter_count'] as num?)?.toInt() ?? 0,
+        wordsPerHour: (j['words_per_hour'] as num?)?.toDouble() ?? 4.0,
+        targetMinutes: (j['target_minutes'] as num?)?.toInt() ?? 60,
+        etaHours: (j['eta_hours'] as num?)?.toDouble() ?? 0.0,
+        isFinished: j['is_finished'] == true || (j['is_finished'] as num?)?.toInt() == 1,
+        elapsedSeconds: (j['elapsed_seconds'] as num?)?.toInt() ?? 0,
+        lastRunAt: (j['last_run_at'] ?? '').toString(),
+        lastError: (j['last_error'] ?? '').toString(),
+      );
+}
+
+class IdleRandomState {
+  final bool enabled;
+  final double dailyHours;
+  final int dailyBudgetMinutes;
+  final int allocatedMinutes;
+  final int poolBooksCount;
+  final SmartSlice? nextSlice;
+
+  const IdleRandomState({
+    this.enabled = false,
+    this.dailyHours = 2.0,
+    this.dailyBudgetMinutes = 120,
+    this.allocatedMinutes = 0,
+    this.poolBooksCount = 0,
+    this.nextSlice,
+  });
+
+  factory IdleRandomState.fromJson(Map<String, dynamic> j) => IdleRandomState(
+        enabled: j['enabled'] == true,
+        dailyHours: (j['daily_hours'] as num?)?.toDouble() ?? 2.0,
+        dailyBudgetMinutes: (j['daily_budget_minutes'] as num?)?.toInt() ?? 120,
+        allocatedMinutes: (j['allocated_minutes'] as num?)?.toInt() ?? 0,
+        poolBooksCount: (j['pool_books_count'] as num?)?.toInt() ?? 0,
+        nextSlice: j['next_slice'] is Map<String, dynamic> ? SmartSlice.fromJson(j['next_slice'] as Map<String, dynamic>) : null,
+      );
+}
+
+class BookReadingSummary {
+  final int totalSessions;
+  final int validSessions;
+  final int totalSeconds;
+  final int totalRounds;
+  final int totalWordsAdvanced;
+  final int cloudReadingSeconds;
+  final double remainingHours;
+  final int remainingWords;
+  final double wordsPerHour;
+  final String lastRunAt;
+
+  const BookReadingSummary({
+    this.totalSessions = 0,
+    this.validSessions = 0,
+    this.totalSeconds = 0,
+    this.totalRounds = 0,
+    this.totalWordsAdvanced = 0,
+    this.cloudReadingSeconds = 0,
+    this.remainingHours = 0.0,
+    this.remainingWords = 0,
+    this.wordsPerHour = 4.0,
+    this.lastRunAt = '',
+  });
+
+  factory BookReadingSummary.fromJson(Map<String, dynamic> j) => BookReadingSummary(
+        totalSessions: (j['total_sessions'] as num?)?.toInt() ?? 0,
+        validSessions: (j['valid_sessions'] as num?)?.toInt() ?? 0,
+        totalSeconds: (j['total_seconds'] as num?)?.toInt() ?? 0,
+        totalRounds: (j['total_rounds'] as num?)?.toInt() ?? 0,
+        totalWordsAdvanced: (j['total_words_advanced'] as num?)?.toInt() ?? 0,
+        cloudReadingSeconds: (j['cloud_reading_seconds'] as num?)?.toInt() ?? 0,
+        remainingHours: (j['remaining_hours'] as num?)?.toDouble() ?? 0.0,
+        remainingWords: (j['remaining_words'] as num?)?.toInt() ?? 0,
+        wordsPerHour: (j['words_per_hour'] as num?)?.toDouble() ?? 4.0,
+        lastRunAt: (j['last_run_at'] ?? '').toString(),
+      );
+}
+
+class BookDetailData {
+  final BookItem book;
+  final BookReadingSummary summary;
+  final List<TaskItem> tasks;
+  final List<RunLogItem> logs;
+
+  const BookDetailData({
+    required this.book,
+    required this.summary,
+    this.tasks = const [],
+    this.logs = const [],
+  });
+
+  factory BookDetailData.fromJson(Map<String, dynamic> j) => BookDetailData(
+        book: BookItem.fromJson((j['book'] as Map<String, dynamic>?) ?? const {}),
+        summary: BookReadingSummary.fromJson((j['summary'] as Map<String, dynamic>?) ?? const {}),
+        tasks: (j['tasks'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(TaskItem.fromJson).toList(),
+        logs: (j['logs'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(RunLogItem.fromJson).toList(),
       );
 }
 
@@ -375,6 +575,8 @@ class DashboardData {
   final int booksCount;
   final int serverTimeMs;
   final List<TaskItem> runningTasks;
+  final List<ProgressBookItem> progressBooks;
+  final IdleRandomState idleRandom;
   final List<RunLogItem> recentLogs;
   final GuardState guard;
   final List<SmartSlice> smartPlanToday;
@@ -390,6 +592,8 @@ class DashboardData {
     this.booksCount = 0,
     this.serverTimeMs = 0,
     this.runningTasks = const [],
+    this.progressBooks = const [],
+    this.idleRandom = const IdleRandomState(),
     this.recentLogs = const [],
     this.guard = const GuardState(),
     this.smartPlanToday = const [],
@@ -406,6 +610,8 @@ class DashboardData {
         booksCount: (j['books_count'] as num?)?.toInt() ?? 0,
         serverTimeMs: (j['server_time_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
         runningTasks: (j['running_tasks'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(TaskItem.fromJson).toList(),
+        progressBooks: (j['progress_books'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(ProgressBookItem.fromJson).toList(),
+        idleRandom: j['idle_random'] is Map<String, dynamic> ? IdleRandomState.fromJson(j['idle_random'] as Map<String, dynamic>) : const IdleRandomState(),
         recentLogs: (j['recent_logs'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(RunLogItem.fromJson).toList(),
         guard: j['guard'] is Map<String, dynamic> ? GuardState.fromJson(j['guard'] as Map<String, dynamic>) : const GuardState(),
         smartPlanToday: (j['smart_plan_today'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(SmartSlice.fromJson).toList(),
@@ -529,10 +735,53 @@ String fmtSec(int sec) {
   return '$r秒';
 }
 
+String fmtHoursBar(int sec) {
+  final s = math.max(0, sec);
+  if (s <= 0) return '0';
+  final h = s / 3600.0;
+  if (h >= 10.0) return '${h.toStringAsFixed(1)}h';
+  if (h >= 1.0) return '${h.toStringAsFixed(1)}h';
+  final m = (s / 60.0).round();
+  if (m >= 6) return '${h.toStringAsFixed(1)}h';
+  return '<0.1h';
+}
+
+String fmtDurationHours(int minutes) {
+  final m = math.max(0, minutes);
+  if (m <= 0) return '0h';
+  final h = m / 60.0;
+  if ((h - h.roundToDouble()).abs() < 0.01) {
+    return '${h.round()}h';
+  }
+  return '${h.toStringAsFixed(1)}h';
+}
+
+String fmtSecHours(int sec) {
+  final s = math.max(0, sec);
+  if (s <= 0) return '0h';
+  final h = s / 3600.0;
+  if (h >= 1.0) return '${h.toStringAsFixed(1)}小时';
+  final m = (s / 60.0).round();
+  if (m >= 1) return '${h.toStringAsFixed(1)}小时';
+  return '$s秒';
+}
+
 String fmtWords(int w) {
   if (w >= 10000) return '${(w / 10000.0).toStringAsFixed(1)} 万字';
   if (w > 0) return '$w 字';
-  return '待测字数';
+  return '获取字数中';
+}
+
+String triggerSourceLabelZh(String src) {
+  const map = {
+    'manual': '手动开刷',
+    'daily': '每日定时',
+    'once': '单次定时',
+    'idle_random': '空闲随机',
+    'smart_slice': '自动排程',
+    'queue_next': '自动切下本',
+  };
+  return map[src] ?? src;
 }
 
 String statusLabelZh(String status) {

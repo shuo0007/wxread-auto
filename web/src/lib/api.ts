@@ -1,9 +1,11 @@
 import type {
   BookAnalyzeResult,
+  BookDetailData,
   BookItem,
   ChapterItem,
   DashboardData,
   GuardState,
+  IdleRandomState,
   RunLogItem,
   SettingsData,
   SmartPlanData,
@@ -82,6 +84,13 @@ export const api = {
     ).then((r) => r.chapters || []),
   analyzeBook: (bookId: string) =>
     apiFetch<BookAnalyzeResult>(`/books/${encodeURIComponent(bookId)}/analyze`, { method: 'POST' }),
+  bookDetail: (bookId: string, limit = 100) =>
+    apiFetch<BookDetailData>(`/books/${encodeURIComponent(bookId)}/detail?limit=${limit}`),
+  markBookFinish: (bookId: string, finished: boolean, syncOfficial = true) =>
+    apiFetch<{ ok: boolean; is_finished: boolean; official_synced: boolean; official_error?: string }>(
+      `/books/${encodeURIComponent(bookId)}/mark-finish`,
+      { method: 'POST', body: JSON.stringify({ finished, sync_official: syncOfficial }) },
+    ),
   tasks: (signal?: AbortSignal) =>
     apiFetch<{ tasks: TaskItem[] }>('/tasks', { signal }).then((r) => r.tasks || []),
   createTask: (body: Record<string, unknown>) =>
@@ -97,6 +106,11 @@ export const api = {
   updateSmartPlan: (body: Record<string, unknown>) =>
     apiFetch<unknown>('/smart-plan', { method: 'PUT', body: JSON.stringify(body) }),
   rebuildSmartPlan: () => apiFetch<unknown>('/smart-plan/rebuild', { method: 'POST' }),
+  updateIdleRandom: (body: { enabled?: boolean; daily_hours?: number; reshuffle?: boolean }) =>
+    apiFetch<IdleRandomState & { capacity_warning?: string }>('/smart-plan/idle-random', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   skipSlice: (sliceId: number) =>
     apiFetch<{ ok: boolean }>(`/smart-plan/slices/${sliceId}/skip`, { method: 'POST' }),
   muteGuard: (minutes: number) =>

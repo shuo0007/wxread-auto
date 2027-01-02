@@ -59,8 +59,24 @@ export function useEventStream(token: string) {
           if (!closed) scheduleInvalidation([queryKeys.dashboard]);
         });
 
+        src.addEventListener('dashboard_tick', () => {
+          if (!closed) scheduleInvalidation([queryKeys.dashboard]);
+        });
+
         src.addEventListener('task_status', () => {
           if (!closed) scheduleInvalidation([queryKeys.dashboard, queryKeys.tasks]);
+        });
+
+        src.addEventListener('task_update', () => {
+          if (!closed) scheduleInvalidation([queryKeys.dashboard, queryKeys.tasks]);
+        });
+
+        src.addEventListener('book_updated', () => {
+          if (!closed) scheduleInvalidation([queryKeys.dashboard, queryKeys.books, queryKeys.tasks, queryKeys.smartPlan]);
+        });
+
+        src.addEventListener('shelf_updated', () => {
+          if (!closed) scheduleInvalidation([queryKeys.books]);
         });
 
         src.addEventListener('slice_update', () => {
