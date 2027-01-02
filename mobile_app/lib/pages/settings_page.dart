@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/native_guard.dart';
 import '../core/theme.dart';
 import '../state/app_store.dart';
+import '../widgets/permission_onboarding_sheet.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppStore store;
@@ -28,12 +30,22 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      widget.store.refreshNativeGuardStatus();
+      widget.store.refreshPermissions();
     }
+  }
+
+  void _openOnboarding() {
+    showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => PermissionOnboardingSheet(store: widget.store),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = widget.store.permStatus;
     final t = widget.store.telemetry;
     final wrpa = (t['wrpa'] as Map<String, dynamic>?) ?? const {};
     final db = (t['db'] as Map<String, dynamic>?) ?? const {};
@@ -41,50 +53,98 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
 
     return RefreshIndicator(
       onRefresh: () async {
-        await widget.store.refreshNativeGuardStatus();
+        await widget.store.refreshPermissions();
         await widget.store.refreshTelemetryAndSettings();
       },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
         children: [
-          // Android Native Foreground Guard Card
+          // 1. Permissions & Background Keep-Alive Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Android 原生在读守卫（核心零冲突）', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text('后台权限与防杀保活', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      ),
+                      Chip(
+                        label: Text(
+                          p.allGranted ? '已全部就绪' : '已授权 ${p.grantedCount}/3',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 4),
                   const Text(
-                    '通过 Android UsageStatsManager 监听「微信读书」App 前台状态：一旦打开微信读书，2 秒内通知服务端静默避让；退出后按冷却期自动续刷。同时支持系统下拉控制中心添加「wxread 避让」快捷磁贴。',
+                    '授权后打开微信读书即自动暂停挂机、退出后自动恢复；支持在系统下拉控制中心添加「自动刷读」快捷开关。',
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
-                  const SizedBox(height: 10),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      widget.store.hasUsagePerm ? Icons.check_circle_outline : Icons.warning_amber_rounded,
-                      color: widget.store.hasUsagePerm ? AppColors.lightOk : AppColors.lightWarn,
-                    ),
-                    title: Text(widget.store.hasUsagePerm ? '使用情况访问权限：已授权' : '使用情况访问权限：未授权'),
-                    trailing: OutlinedButton(
-                      onPressed: NativeGuardBridge.openUsageSettings,
-                      child: const Text('去授权'),
-                    ),
+                  const SizedBox(height: 8),
+                  _permRow(
+                    granted: p.notification,
+                    title: '状态栏提醒权限',
+                    onTap: () async {
+                      await NativeGuardBridge.requestNotificationPermission();
+                      await widget.store.refreshPermissions();
+                    },
                   ),
+                  _permRow(
+                    granted: p.batteryIgnored,
+                    title: '后台无限制运行（电池白名单）',
+                    onTap: () async {
+                      await NativeGuardBridge.requestIgnoreBatteryOptimizations();
+                    },
+                  ),
+                  _permRow(
+                    granted: p.usageAccess,
+                    title: '微信读书前台识别权限',
+                    onTap: () async {
+                      await NativeGuardBridge.openUsageSettings();
+                    },
+                  ),
+                  if (!p.allGranted) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonal(
+                        onPressed: _openOnboarding,
+                        child: const Text('一键补齐权限（依次点允许）'),
+                      ),
+                    ),
+                  ],
+                  const Divider(height: 22),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('开启前台常驻守卫服务', style: TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(widget.store.nativeGuardRunning ? '正在后台实时监听 com.tencent.weread' : '已关闭'),
-                    value: widget.store.nativeGuardRunning,
+                    title: const Text('开启手机阅读自动检测服务', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    subtitle: Text(
+                      p.guardRunning ? '后台运行中 · 正在检测微信读书前台状态' : '已关闭',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    value: p.guardRunning,
                     onChanged: (v) async {
+                      HapticFeedback.lightImpact();
                       final ok = await widget.store.toggleNativeGuard(v);
                       if (!ok && v && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('请先在系统设置中授予「使用情况访问权限」后再开启')),
+                          const SnackBar(content: Text('请先授予「微信读书前台识别权限」后再开启')),
                         );
                       }
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('开机自动恢复后台守护', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    subtitle: const Text('手机重启或更新应用后自动重新启动检测服务', style: TextStyle(fontSize: 12)),
+                    value: p.autoStartEnabled,
+                    onChanged: (v) async {
+                      HapticFeedback.selectionClick();
+                      await widget.store.setAutoStartGuard(v);
                     },
                   ),
                 ],
@@ -92,14 +152,14 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
             ),
           ),
 
-          // Theme & Appearance
+          // 2. Theme & Appearance
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('主题外观（宣纸墨韵）', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  const Text('外观主题', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                   const SizedBox(height: 10),
                   SegmentedButton<ThemeMode>(
                     segments: const [
@@ -108,38 +168,17 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                       ButtonSegment(value: ThemeMode.dark, label: Text('曜石深色')),
                     ],
                     selected: {widget.store.themeMode},
-                    onSelectionChanged: (s) => widget.store.setThemeMode(s.first),
+                    onSelectionChanged: (s) {
+                      HapticFeedback.selectionClick();
+                      widget.store.setThemeMode(s.first);
+                    },
                   ),
                 ],
               ),
             ),
           ),
 
-          // Telemetry Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('服务端性能遥测', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      _metricChip('WRPA P95', '${((wrpa['p95_ms'] as num?) ?? 0).toStringAsFixed(1)} ms'),
-                      _metricChip('SQLite P95', '${((db['p95_ms'] as num?) ?? 0).toStringAsFixed(2)} ms'),
-                      _metricChip('缓存命中', '${((cache['hit_rate_pct'] as num?) ?? 0).toStringAsFixed(0)}%'),
-                      _metricChip('SSE 订阅', '${t['sse_subscribers'] ?? 0}'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Server Info & Logout
+          // 3. Server Info & Logout
           Card(
             child: ListTile(
               title: const Text('当前连接服务器', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -150,8 +189,57 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
               ),
             ),
           ),
+
+          // 4. Collapsed Advanced Diagnostics (WRPA/SQLite/Cache/SSE tucked away)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              title: const Text('运行诊断（高级）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: const Text('云端签名耗时、数据库延迟与实时连接状态', style: TextStyle(fontSize: 11.5, color: Colors.grey)),
+              childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      _metricChip('签名耗时 P95', '${((wrpa['p95_ms'] as num?) ?? 0).toStringAsFixed(1)} ms'),
+                      _metricChip('存储延迟 P95', '${((db['p95_ms'] as num?) ?? 0).toStringAsFixed(2)} ms'),
+                      _metricChip('章节缓存命中', '${((cache['hit_rate_pct'] as num?) ?? 0).toStringAsFixed(0)}%'),
+                      _metricChip('实时订阅连接', '${t['sse_subscribers'] ?? 0}'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _permRow({
+    required bool granted,
+    required String title,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+        size: 20,
+        color: granted ? AppColors.lightOk : AppColors.lightWarn,
+      ),
+      title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+      trailing: granted
+          ? const Text('已允许', style: TextStyle(color: AppColors.lightOk, fontSize: 12, fontWeight: FontWeight.w600))
+          : OutlinedButton(
+              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: onTap,
+              child: const Text('去允许'),
+            ),
     );
   }
 

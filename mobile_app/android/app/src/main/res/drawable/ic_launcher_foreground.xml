@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle halo ring inside 66dp safe zone -->
+    <path
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#1FFFFFFF"
+        android:strokeWidth="1.8" />
+
+    <!-- Luminous teal reading-time arc -->
+    <path
+        android:pathData="M31.5,37.5 A27.5,27.5 0 0,1 77.5,39.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF2DD4BF"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round" />
+
+    <!-- Glowing arc endpoint dot -->
+    <path
+        android:pathData="M77.5,37.2 A2.3,2.3 0 1,1 77.49,37.2 Z"
+        android:fillColor="#FF99F6E4" />
+
+    <!-- Open xuan-paper left page -->
+    <path
+        android:pathData="M53.2,45.8 C47.2,42.6 37.6,42.4 31.2,44.8 C30.0,45.3 29.3,46.4 29.3,47.8 L29.3,68.2 C29.3,69.6 30.6,70.6 32.0,70.1 C38.2,68.0 47.0,68.3 53.2,71.5 Z"
+        android:fillColor="#FFFFFDF8" />
+
+    <!-- Open xuan-paper right page -->
+    <path
+        android:pathData="M54.8,45.8 C60.8,42.6 70.4,42.4 76.8,44.8 C78.0,45.3 78.7,46.4 78.7,47.8 L78.7,68.2 C78.7,69.6 77.4,70.6 76.0,70.1 C69.8,68.0 61.0,68.3 54.8,71.5 Z"
+        android:fillColor="#FFECE7DC" />
+
+    <!-- Minimalist left lines -->
+    <path
+        android:pathData="M34.5,51.2 C39.5,49.9 44.6,50.0 48.6,51.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#441E3A8A"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M34.5,56.8 C39.5,55.5 44.6,55.6 48.6,57.1"
+        android:fillColor="#00000000"
+        android:strokeColor="#381E3A8A"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M34.5,62.3 C38.8,61.2 43.0,61.3 46.4,62.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#2E1E3A8A"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+
+    <!-- Minimalist right lines with teal accent -->
+    <path
+        android:pathData="M59.4,51.5 C63.4,50.0 68.5,49.9 73.5,51.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#990D9488"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M59.4,57.1 C63.4,55.6 68.5,55.5 73.5,56.8"
+        android:fillColor="#00000000"
+        android:strokeColor="#381E3A8A"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M59.4,62.5 C62.8,61.3 67.0,61.2 71.0,62.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#2E1E3A8A"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+</vector>

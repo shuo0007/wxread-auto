@@ -37,6 +37,6 @@ void main() {
     expect(fmtWords(7000000), '700.0 万字');
     expect(fmtWords(3200), '3200 字');
     expect(fmtSec(3725), '1小时2分');
-    expect(statusLabelZh('yielding'), '避让手机中');
+    expect(statusLabelZh('yielding'), '手读暂停中');
   });
 }

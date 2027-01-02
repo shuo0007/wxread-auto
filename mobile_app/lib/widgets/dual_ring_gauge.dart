@@ -11,46 +11,57 @@ class DualRingGauge extends StatelessWidget {
     super.key,
     required this.outerProgress,
     required this.innerProgress,
-    this.size = 92,
+    this.size = 94,
   });
 
   @override
   Widget build(BuildContext context) {
-    final pct = (outerProgress.clamp(0.0, 1.0) * 100).round();
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CustomPaint(
-            size: Size.square(size),
-            painter: _DualRingPainter(
-              outer: outerProgress.clamp(0.0, 1.0),
-              inner: innerProgress.clamp(0.0, 1.0),
+    final targetOuter = outerProgress.clamp(0.0, 1.0);
+    final targetInner = innerProgress.clamp(0.0, 1.0);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: targetOuter),
+      duration: const Duration(milliseconds: 680),
+      curve: Curves.easeOutCubic,
+      builder: (context, animOuter, _) => TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0.0, end: targetInner),
+        duration: const Duration(milliseconds: 760),
+        curve: Curves.easeOutCubic,
+        builder: (context, animInner, _) {
+          final pct = (animOuter * 100).round();
+          return SizedBox(
+            width: size,
+            height: size,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CustomPaint(
+                  size: Size.square(size),
+                  painter: _DualRingPainter(outer: animOuter, inner: animInner),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$pct%',
+                      style: tabularText.copyWith(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '目标',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '$pct%',
-                style: tabularText.copyWith(
-                  color: Colors.white,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                '目标',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.72),
-                  fontSize: 10,
-                ),
-              ),
-            ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }

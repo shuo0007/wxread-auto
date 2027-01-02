@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_store.dart';
@@ -15,9 +16,10 @@ class PlannerPage extends StatefulWidget {
 }
 
 class _PlannerPageState extends State<PlannerPage> {
-  int _segment = 0; // 0 = Smart Plan, 1 = Task List
+  int _segment = 0; // 0 = Auto Schedule, 1 = Task List
 
   Future<void> _applyPreset(String key) async {
+    HapticFeedback.selectionClick();
     await widget.store.api.updateSmartPlan({
       'smart_preset': key,
       'apply_preset_slots': true,
@@ -36,11 +38,14 @@ class _PlannerPageState extends State<PlannerPage> {
         children: [
           SegmentedButton<int>(
             segments: [
-              const ButtonSegment(value: 0, label: Text('智能配时')),
+              const ButtonSegment(value: 0, label: Text('自动排程')),
               ButtonSegment(value: 1, label: Text('单书计划 (${widget.store.tasks.length})')),
             ],
             selected: {_segment},
-            onSelectionChanged: (s) => setState(() => _segment = s.first),
+            onSelectionChanged: (s) {
+              HapticFeedback.selectionClick();
+              setState(() => _segment = s.first);
+            },
           ),
           const SizedBox(height: 12),
           if (_segment == 0) ...[
@@ -52,10 +57,14 @@ class _PlannerPageState extends State<PlannerPage> {
                   children: [
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('启用多书每日智能配时', style: TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('今日预算 ${sp.dailyBudgetMinutes} 分钟 · 已排 ${sp.allocatedMinutes} 分钟', style: tabularText.copyWith(fontSize: 12)),
+                      title: const Text('启用多书每日自动排程', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(
+                        '今日目标 ${sp.dailyBudgetMinutes} 分钟 · 已安排 ${sp.allocatedMinutes} 分钟',
+                        style: tabularText.copyWith(fontSize: 12),
+                      ),
                       value: sp.enabled,
                       onChanged: (v) async {
+                        HapticFeedback.lightImpact();
                         await widget.store.api.updateSmartPlan({'smart_plan_enabled': v, 'auto_rebuild': true});
                         await widget.store.refreshTasksAndSmartPlan();
                       },
@@ -66,7 +75,7 @@ class _PlannerPageState extends State<PlannerPage> {
                       runSpacing: 8,
                       children: [
                         ChoiceChip(label: const Text('空闲穿插+晚间免打扰'), selected: sp.preset == 'idle_mix', onSelected: (_) => _applyPreset('idle_mix')),
-                        ChoiceChip(label: const Text('睡眠专属零冲突'), selected: sp.preset == 'sleep_only', onSelected: (_) => _applyPreset('sleep_only')),
+                        ChoiceChip(label: const Text('睡眠专属时段'), selected: sp.preset == 'sleep_only', onSelected: (_) => _applyPreset('sleep_only')),
                         ChoiceChip(label: const Text('全天候见缝插针'), selected: sp.preset == 'always_yield', onSelected: (_) => _applyPreset('always_yield')),
                       ],
                     ),
@@ -92,6 +101,7 @@ class _PlannerPageState extends State<PlannerPage> {
                         const SizedBox(width: 8),
                         FilledButton.tonal(
                           onPressed: () async {
+                            HapticFeedback.lightImpact();
                             await widget.store.api.rebuildSmartPlan();
                             await widget.store.refreshTasksAndSmartPlan();
                           },
@@ -109,7 +119,7 @@ class _PlannerPageState extends State<PlannerPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('24 小时作息与切片甘特时间轴', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    const Text('24 小时阅读与免打扰时间轴', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     const SizedBox(height: 10),
                     GanttTimeline24h(
                       allowedSlots: sp.slots,
@@ -126,12 +136,12 @@ class _PlannerPageState extends State<PlannerPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('今日切片清单', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    const Text('今日阅读时段', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     const SizedBox(height: 6),
                     if (sp.slices.isEmpty)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 12),
-                        child: Text('暂无今日切片，请切换至「单书计划」编辑勾选纳入智能配时池', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                        child: Text('暂无今日安排，请切换至「单书计划」编辑勾选加入自动排程', style: TextStyle(color: Colors.grey, fontSize: 13)),
                       )
                     else
                       ...sp.slices.map((sl) {
@@ -177,14 +187,14 @@ class _PlannerPageState extends State<PlannerPage> {
                               if (t.inSmartPlan)
                                 const Padding(
                                   padding: EdgeInsets.only(right: 6),
-                                  child: Chip(label: Text('智能池', style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
+                                  child: Chip(label: Text('自动排程', style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
                                 ),
                               Chip(label: Text(t.statusLabel, style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
                             ],
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${t.targetMinutes}m · ${t.wordsPerHour.toStringAsFixed(1)} 万字/时 · 进度 ${t.progressPct.toStringAsFixed(1)}% · ${fmtWords(t.totalWords)}',
+                            '${t.targetMinutes} 分钟 · ${t.wordsPerHour.toStringAsFixed(1)} 万字/时 · 进度 ${t.progressPct.toStringAsFixed(1)}% · ${fmtWords(t.totalWords)}',
                             style: tabularText.copyWith(fontSize: 12, color: Colors.grey),
                           ),
                           const SizedBox(height: 10),
@@ -193,6 +203,7 @@ class _PlannerPageState extends State<PlannerPage> {
                               FilledButton.tonal(
                                 style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
                                 onPressed: () async {
+                                  HapticFeedback.lightImpact();
                                   if (t.isActive) {
                                     await widget.store.api.stopTask(t.id);
                                   } else {

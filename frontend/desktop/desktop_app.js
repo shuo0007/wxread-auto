@@ -55,7 +55,7 @@ async function switchTab(tab) {
   document.querySelectorAll('.sb-item').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   document.querySelectorAll('.tab-pane').forEach((el) => el.classList.add('hidden'));
   document.getElementById(`tab-${tab}`)?.classList.remove('hidden');
-  const titles = { dashboard: '总览看板', shelf: '书架管理', smart: '智能配时与防冲突', tasks: '阅读计划', logs: '执行记录', settings: '账号与设置' };
+  const titles = { dashboard: '总览看板', shelf: '我的书架', smart: '自动排程与免打扰', tasks: '阅读计划', logs: '执行记录', settings: '账号与设置' };
   document.getElementById('hdr-title').textContent = titles[tab] || '工作台';
   try {
     if (tab === 'dashboard') await loadDesktopDashboard();
@@ -108,22 +108,86 @@ async function analyzeBookDesktop(bookId, btn) {
   });
 }
 
-async function toggleGuardMuteDesktop(btn) {
+function closePauseMenuDesktop() {
+  document.getElementById('pause-menu-desktop')?.classList.add('hidden');
+}
+
+function onPauseButtonDesktop(ev, btn) {
+  if (ev) ev.stopPropagation();
   const g = state.guard || {};
-  await withBtnBusy(btn, '切换中...', async () => {
-    if (g.muted) {
-      const res = await api('/guard/resume', { method: 'POST', body: JSON.stringify({ source: 'manual' }) });
-      state.guard = res;
-      showToast('已解除静音避让，挂机任务恢复就绪', 'ok');
-    } else {
-      const res = await api('/guard/mute', { method: 'POST', body: JSON.stringify({ minutes: 0, source: 'manual' }) });
-      state.guard = res;
-      showToast('已开启「我在看书」静音避让，自动挂机已暂停', 'ok');
-    }
-    updateGuardMuteButton(state.guard);
+  if (g.muted) {
+    closePauseMenuDesktop();
+    resumeGuardDesktop(btn);
+    return;
+  }
+  document.getElementById('pause-menu-desktop')?.classList.toggle('hidden');
+}
+
+function openPauseModalDesktop() {
+  closeModal();
+  const m = document.getElementById('modal-root');
+  m.classList.remove('hidden');
+  m.innerHTML = `<div class="modal-card" style="text-align:left;" onclick="event.stopPropagation()">
+    <div class="row" style="margin-bottom:8px;"><strong>选择暂停挂机时长</strong><button class="btn sm sec" onclick="closeModal()">关闭</button></div>
+    <div class="muted" style="margin-bottom:12px;">暂停期间云端不会上报阅读时长，已排程进度完整保留</div>
+    <div class="col" style="gap:6px;">
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="closeModal();pauseAutoDesktop(30)"><span class="pause-item-title">暂停 30 分钟</span><span class="pause-item-desc">短时手机阅读，到点自动恢复</span></button>
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="closeModal();pauseAutoDesktop(60)"><span class="pause-item-title">暂停 1 小时</span><span class="pause-item-desc">适合通勤或午休看书</span></button>
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="closeModal();pauseAutoDesktop(120)"><span class="pause-item-title">暂停 2 小时</span><span class="pause-item-desc">晚间沉浸手读，互不打扰</span></button>
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="closeModal();pauseAutoDesktop(0)"><span class="pause-item-title">一直暂停直到我恢复</span><span class="pause-item-desc">需你手动点击「恢复挂机」</span></button>
+    </div>
+  </div>`;
+}
+
+async function pauseAutoDesktop(minutes) {
+  closePauseMenuDesktop();
+  try {
+    const res = await api('/guard/mute', { method: 'POST', body: JSON.stringify({ minutes: Number(minutes || 0), source: 'manual' }) });
+    state.guard = res;
+    updateGuardMuteButton(res);
+    const lbl = Number(minutes) === 0
+      ? '已暂停挂机，直到你手动恢复'
+      : (Number(minutes) >= 60 ? `已暂停挂机 ${Number(minutes) / 60} 小时` : `已暂停挂机 ${minutes} 分钟`);
+    showToast(lbl, 'ok');
     if (state.tab === 'dashboard') await loadDesktopDashboard();
     else if (state.tab === 'smart') await loadDesktopSmartPlan();
+  } catch (err) {
+    showToast(err?.message || '暂停失败', 'error');
+  }
+}
+
+async function quickStartBookDesktop(bookId, btn) {
+  const b = (state.books || []).find((x) => String(x.book_id) === String(bookId)) || { book_id: bookId, title: bookId };
+  await withBtnBusy(btn, '启动中...', async () => {
+    const existing = (state.tasks || []).find((t) => String(t.book_id) === String(bookId));
+    if (existing) {
+      await api(`/tasks/${existing.id}/start`, { method: 'POST' });
+    } else {
+      const res = await api('/tasks', {
+        method: 'POST',
+        body: JSON.stringify({
+          book_id: String(b.book_id),
+          book_title: b.title || String(b.book_id),
+          target_minutes: 45,
+          schedule_type: 'manual',
+          cron_expr: '30 8 * * *',
+          words_per_hour: 4.0,
+          progress_sync_mode: 'cloud_latest',
+          on_finish_action: 'mark_stop',
+          auto_mark_finish: true,
+        }),
+      });
+      if (res.task?.id) await api(`/tasks/${res.task.id}/start`, { method: 'POST' });
+    }
+    showToast(`已开始挂机《${b.title || bookId}》`, 'ok');
+    await switchTab('dashboard');
   });
+}
+
+async function toggleGuardMuteDesktop(btn) {
+  const g = state.guard || {};
+  if (g.muted) return resumeGuardDesktop(btn);
+  return pauseAutoDesktop(0);
 }
 
 async function resumeGuardDesktop(btn) {
@@ -131,7 +195,7 @@ async function resumeGuardDesktop(btn) {
     const res = await api('/guard/resume', { method: 'POST', body: JSON.stringify({ source: 'manual' }) });
     state.guard = res;
     updateGuardMuteButton(res);
-    showToast('已解除避让，挂机任务恢复运行', 'ok');
+    showToast('已恢复云端自动挂机', 'ok');
     if (state.tab === 'dashboard') await loadDesktopDashboard();
     else if (state.tab === 'smart') await loadDesktopSmartPlan();
   });
@@ -402,7 +466,7 @@ function openDesktopDrawerForm(cfg) {
         </div>
       </div>
 
-      <label class="switch-row" style="cursor:pointer;"><span style="font-size:13px;font-weight:600;">纳入多书「智能配时」自动排程池</span><input id="dw-smart" type="checkbox" class="switch-input" ${cfg.inSmartPlan ? 'checked' : ''} /></label>
+      <label class="switch-row" style="cursor:pointer;"><span style="font-size:13px;font-weight:600;">纳入多书「自动排程」计划池</span><input id="dw-smart" type="checkbox" class="switch-input" ${cfg.inSmartPlan ? 'checked' : ''} /></label>
       <div class="form-grid-2">
         <div><label class="muted">智能配时权重 (1-100)</label><input id="dw-weight" type="number" class="input num" min="1" max="100" value="${cfg.weight}" /></div>
         <div><label class="muted">顺序优先级 (越小越先)</label><input id="dw-prio" type="number" class="input num" min="1" max="9999" value="${cfg.priority}" /></div>
@@ -516,7 +580,8 @@ async function doDesktopLogin() { await withBtnBusy(document.getElementById('btn
 document.getElementById('btn-panel-login').addEventListener('click', doDesktopLogin);
 document.getElementById('panel-pwd').addEventListener('keydown', (e) => { if (e.key === 'Enter') doDesktopLogin(); });
 document.querySelectorAll('.sb-item').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeModal(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeModal(); closePauseMenuDesktop(); } });
+document.addEventListener('click', () => closePauseMenuDesktop());
 
 // Background sync fallback (30s when SSE live, 8s when disconnected)
 setInterval(() => {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../state/app_store.dart';
@@ -15,23 +16,50 @@ class ShelfPage extends StatefulWidget {
 
 class _ShelfPageState extends State<ShelfPage> {
   String _query = '';
+  String _selectedArchive = '';
   bool _syncing = false;
+  String? _startingBookId;
 
   Future<void> _sync() async {
+    HapticFeedback.lightImpact();
     setState(() => _syncing = true);
     try {
       await widget.store.syncShelf();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('书架同步完成，共 ${widget.store.books.length} 本')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('书架同步完成，共 ${widget.store.books.length} 本')),
+        );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('同步失败: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('同步失败：$e')));
+      }
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
   }
 
-  void _openBookSheet(BookItem b, bool runNow) {
+  Future<void> _quickStart(BookItem b) async {
+    HapticFeedback.lightImpact();
+    setState(() => _startingBookId = b.bookId);
+    try {
+      await widget.store.quickStartBook(b);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已开始挂机《${b.title}》')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('启动失败：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _startingBookId = null);
+    }
+  }
+
+  void _openBookSheet(BookItem b) {
+    HapticFeedback.selectionClick();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -42,22 +70,40 @@ class _ShelfPageState extends State<ShelfPage> {
         bookTitle: b.title,
         initialTotalWords: b.totalWords,
         initialProgressPct: b.progressPct,
-        runImmediately: runNow,
+        runImmediately: true,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final allBooks = widget.store.books;
+    // Build archive counts
+    final archiveCounts = <String, int>{};
+    for (final b in allBooks) {
+      for (final a in b.archives) {
+        final name = a.trim();
+        if (name.isNotEmpty) {
+          archiveCounts[name] = (archiveCounts[name] ?? 0) + 1;
+        }
+      }
+    }
+    final archiveEntries = archiveCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
     final q = _query.trim().toLowerCase();
-    final filtered = widget.store.books
-        .where((b) => q.isEmpty || b.title.toLowerCase().contains(q) || b.author.toLowerCase().contains(q))
-        .toList();
+    final filtered = allBooks.where((b) {
+      if (_selectedArchive.isNotEmpty && !b.archives.contains(_selectedArchive)) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return b.title.toLowerCase().contains(q) || b.author.toLowerCase().contains(q);
+    }).toList();
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
           child: Row(
             children: [
               Expanded(
@@ -78,6 +124,38 @@ class _ShelfPageState extends State<ShelfPage> {
             ],
           ),
         ),
+        if (archiveEntries.isNotEmpty)
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text('全部 (${allBooks.length})', style: const TextStyle(fontSize: 12)),
+                    selected: _selectedArchive.isEmpty,
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _selectedArchive = '');
+                    },
+                  ),
+                ),
+                ...archiveEntries.map((e) => Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text('${e.key} (${e.value})', style: const TextStyle(fontSize: 12)),
+                        selected: _selectedArchive == e.key,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _selectedArchive = _selectedArchive == e.key ? '' : e.key);
+                        },
+                      ),
+                    )),
+              ],
+            ),
+          ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: widget.store.refreshBooks,
@@ -85,14 +163,15 @@ class _ShelfPageState extends State<ShelfPage> {
                 ? ListView(
                     children: const [
                       SizedBox(height: 80),
-                      Center(child: Text('书架暂无缓存书籍，请点击「同步书架」', style: TextStyle(color: Colors.grey))),
+                      Center(child: Text('书架暂无匹配书籍，请点击「同步书架」', style: TextStyle(color: Colors.grey))),
                     ],
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
                     itemCount: filtered.length,
                     itemBuilder: (_, idx) {
                       final b = filtered[idx];
+                      final isStarting = _startingBookId == b.bookId;
                       return Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -113,7 +192,12 @@ class _ShelfPageState extends State<ShelfPage> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(b.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    Text(
+                                      b.title,
+                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                     const SizedBox(height: 3),
                                     Text(
                                       '${b.author.isNotEmpty ? b.author : '未知作者'} · ${fmtWords(b.totalWords)} · ${b.progressPct.toStringAsFixed(0)}%',
@@ -122,23 +206,27 @@ class _ShelfPageState extends State<ShelfPage> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 6),
-                                    LinearProgressIndicator(value: (b.progressPct / 100.0).clamp(0.0, 1.0), minHeight: 5, borderRadius: BorderRadius.circular(999)),
+                                    LinearProgressIndicator(
+                                      value: (b.progressPct / 100.0).clamp(0.0, 1.0),
+                                      minHeight: 5,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
                                     const SizedBox(height: 8),
                                     Row(
                                       children: [
                                         Expanded(
                                           child: FilledButton.tonal(
                                             style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                                            onPressed: () => _openBookSheet(b, true),
-                                            child: const Text('配速开刷'),
+                                            onPressed: isStarting ? null : () => _quickStart(b),
+                                            child: Text(isStarting ? '启动中...' : '直接开刷'),
                                           ),
                                         ),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: OutlinedButton(
                                             style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                                            onPressed: () => _openBookSheet(b, false),
-                                            child: const Text('设定时'),
+                                            onPressed: () => _openBookSheet(b),
+                                            child: const Text('精细配置'),
                                           ),
                                         ),
                                       ],
@@ -161,6 +249,9 @@ class _ShelfPageState extends State<ShelfPage> {
   Widget _fallbackCover(String title) => Container(
         color: AppColors.lightPrimary,
         alignment: Alignment.center,
-        child: Text(title.isNotEmpty ? title.substring(0, 1) : '书', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18)),
+        child: Text(
+          title.isNotEmpty ? title.substring(0, 1) : '书',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18),
+        ),
       );
 }

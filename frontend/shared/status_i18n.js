@@ -2,7 +2,7 @@ const STATUS_META = {
   idle: { label: '空闲中', cls: 'ok' },
   queued: { label: '排队中', cls: 'warn' },
   running: { label: '刷读中', cls: 'run' },
-  yielding: { label: '避让手机中', cls: 'warn' },
+  yielding: { label: '手读暂停中', cls: 'warn' },
   stopping: { label: '停止中', cls: 'warn' },
   stopped: { label: '已停止', cls: 'warn' },
   completed: { label: '已完成', cls: 'ok' },
@@ -204,9 +204,9 @@ function renderGantt24hHtml(slots = [], dndSlots = [], slices = []) {
       </div>
       <div class="gantt-axis num"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
       <div class="gantt-legend">
-        <span class="gantt-legend-item"><span class="gantt-swatch" style="background:var(--primary-soft);border:1px dashed var(--primary);"></span>允许挂机窗</span>
-        <span class="gantt-legend-item"><span class="gantt-swatch" style="background:var(--dnd-stripe);border:1px solid var(--danger);"></span>手机手读免打扰</span>
-        <span class="gantt-legend-item"><span class="gantt-swatch" style="background:var(--primary);"></span>已排书籍切片</span>
+        <span class="gantt-legend-item"><span class="gantt-swatch" style="background:var(--primary-soft);border:1px dashed var(--primary);"></span>允许挂机时段</span>
+        <span class="gantt-legend-item"><span class="gantt-swatch" style="background:var(--dnd-stripe);border:1px solid var(--danger);"></span>免打扰时段</span>
+        <span class="gantt-legend-item"><span class="gantt-swatch" style="background:var(--primary);"></span>已排阅读时段</span>
         <span class="gantt-legend-item"><span class="gantt-swatch" style="background:var(--danger);width:3px;"></span>当前时刻</span>
       </div>
     </div>`;

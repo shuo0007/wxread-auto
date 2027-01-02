@@ -41,7 +41,7 @@ class WeReadGuardService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         isRunning = true
-        val notif = buildNotification("手机在读零冲突守卫运行中 · 正在监听微信读书前台状态")
+        val notif = buildNotification("自动阅读守护中 · 打开微信读书将自动暂停挂机")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -114,11 +114,11 @@ class WeReadGuardService : Service() {
                 "/api/guard/mute",
                 """{"minutes":0,"source":"android_app","book_title":"微信读书App"}"""
             )
-            updateNotification("检测到微信读书运行中 · 服务端已零冲突静默避让")
+            updateNotification("检测到你正在手机看书 · 云端挂机已自动暂停")
         } else if (!inWeRead && lastForegroundWeRead) {
             lastForegroundWeRead = false
             postGuardApi("/api/guard/resume", """{"source":"android_app_exit"}""")
-            updateNotification("手机在读零冲突守卫运行中 · 退出微信读书后按冷却期自动续刷")
+            updateNotification("已退出微信读书 · 静默冷却后将自动续刷")
         }
     }
 
@@ -138,8 +138,7 @@ class WeReadGuardService : Service() {
                 setRequestProperty("Authorization", "Bearer $token")
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
-            val code = conn.responseCode
-            code in 200..299
+            conn.responseCode in 200..299
         } catch (_: Throwable) {
             false
         } finally {
@@ -152,10 +151,10 @@ class WeReadGuardService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "微信读书在读避让守卫",
+                "手机阅读自动检测",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "检测微信读书 App 前台状态并实时通知 wxread-auto 服务端静默避让"
+                description = "打开微信读书 App 时自动暂停云端挂机，退出后自动续刷"
             }
             nm.createNotificationChannel(ch)
         }
@@ -173,9 +172,9 @@ class WeReadGuardService : Service() {
             Notification.Builder(this)
         }
         return builder
-            .setContentTitle("wxread-auto 零冲突守卫")
+            .setContentTitle("wxread-auto 自动阅读守护")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setSmallIcon(R.drawable.ic_tile_read)
             .setContentIntent(pending)
             .setOngoing(true)
             .build()

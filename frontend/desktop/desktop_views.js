@@ -2,7 +2,7 @@ function updateDesktopChrome(data) {
   const pill = document.getElementById('wrpa-pill');
   if (pill) {
     pill.className = `status-pill ${data.wrpa_ok ? 'ok' : 'err'}`;
-    pill.innerHTML = `<span class="dot"></span><span>${data.wrpa_ok ? '签名引擎在线' : '引擎离线'}</span>`;
+    pill.innerHTML = `<span class="dot"></span><span>${data.wrpa_ok ? '云端服务正常' : '服务重连中'}</span>`;
   }
   const goalBadge = document.getElementById('hdr-goal-badge');
   if (goalBadge) goalBadge.textContent = `今日目标 ${data.daily_goal_minutes || 60} 分钟`;
@@ -27,7 +27,7 @@ function updateSseBadge(live) {
   const el = document.getElementById('sse-pill');
   if (!el) return;
   el.className = `sse-pill ${live ? 'live' : ''}`;
-  el.innerHTML = `<span class="dot"></span><span>${live ? 'SSE 实时推送' : '轮询兜底'}</span>`;
+  el.innerHTML = `<span class="dot"></span><span>${live ? '实时同步' : '自动刷新'}</span>`;
 }
 
 function updateGuardMuteButton(guard) {
@@ -39,20 +39,27 @@ function updateGuardMuteButton(guard) {
   const isYielding = Boolean(g.muted || g.phone_active);
   btn.classList.toggle('active', isYielding);
   if (g.muted) {
-    lbl.textContent = g.mute_source === 'android_app' ? '手机在读 · 避让中' : '静音避让中 · 点击恢复';
+    lbl.textContent = g.mute_source === 'android_app' ? '手读暂停中' : '已暂停 · 点击恢复';
   } else if (g.phone_active) {
     const m = Math.max(1, Math.ceil(Number(g.cooldown_remaining_seconds || 0) / 60));
-    lbl.textContent = `冷却避让 ${m}m`;
+    lbl.textContent = `手读暂停 ${m}m`;
   } else {
-    lbl.textContent = '我在看书';
+    lbl.textContent = '暂停挂机';
   }
 }
 
 async function loadDesktopDashboard() {
-  const [dash, stats] = await Promise.all([api('/dashboard'), api('/stats/overview').catch(() => null)]);
+  const [dash, stats, tasksRes, booksRes] = await Promise.all([
+    api('/dashboard'),
+    api('/stats/overview').catch(() => null),
+    api('/tasks').catch(() => ({ tasks: state.tasks || [] })),
+    state.books.length ? Promise.resolve({ books: state.books }) : api('/shelf/books').catch(() => ({ books: [] })),
+  ]);
   state.dashboard = dash;
   state.guard = dash.guard || state.guard;
   state.stats = stats;
+  state.tasks = tasksRes.tasks || state.tasks || [];
+  if (booksRes?.books?.length) state.books = booksRes.books;
   state.dashFetchedAt = Date.now();
   renderDesktopDashboard();
 }
@@ -97,13 +104,40 @@ function renderDesktopDashboard() {
       return `<div class="card" style="margin-bottom:12px;"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="muted" style="margin:6px 0 10px;">排队等待中（上一本书完成后自动开刷） · 目标 ${t.target_minutes} 分钟</div><div style="text-align:right;"><button class="btn sm danger" onclick="stopTaskDesktop(${t.id},this)">取消排队</button></div></div>`;
     }
     if (t.status === 'yielding') {
-      return `<div class="card" style="margin-bottom:12px;border-color:rgba(217,119,6,0.4);"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge warn">${esc(st.label)}</span></div><div class="muted" style="margin:6px 0 8px;">${esc(t.last_error || '检测到手机端在读或免打扰时段，挂机已暂停避让，结束后自动续刷剩余时长')}</div><div class="muted num" style="margin-bottom:8px;">已入账 ${fmtSec(t.elapsed_seconds)} · 进度 ${Number(t.progress_pct || 0).toFixed(1)}% · 速度 ${Number(t.words_per_hour || 4).toFixed(1)} 万字/小时</div><div class="row" style="justify-content:flex-end;gap:8px;"><button class="btn sm sec" onclick="resumeGuardDesktop(this)">解除避让</button><button class="btn sm danger" onclick="stopTaskDesktop(${t.id},this)">停止任务</button></div></div>`;
+      return `<div class="card" style="margin-bottom:12px;border-color:rgba(217,119,6,0.4);"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge warn">${esc(st.label)}</span></div><div class="muted" style="margin:6px 0 8px;">${esc(t.last_error || '检测到你正在手机看书或处于免打扰时段，挂机已自动暂停，稍后自动继续')}</div><div class="muted num" style="margin-bottom:8px;">已入账 ${fmtSec(t.elapsed_seconds)} · 进度 ${Number(t.progress_pct || 0).toFixed(1)}% · 速度 ${Number(t.words_per_hour || 4).toFixed(1)} 万字/小时</div><div class="row" style="justify-content:flex-end;gap:8px;"><button class="btn sm sec" onclick="resumeGuardDesktop(this)">恢复挂机</button><button class="btn sm danger" onclick="stopTaskDesktop(${t.id},this)">停止任务</button></div></div>`;
     }
     const p = calcLiveTaskSec(t, d);
     pendingTotal += Math.max(0, p.live - p.settled);
     const pct = Math.min(100, Math.round((p.live / p.target) * 100));
-    return `<div class="card" style="margin-bottom:12px;"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)} <span class="num" data-live-task-pct="${t.id}">${pct}%</span></span></div><div class="muted num" style="margin:6px 0 10px;">已刷 <span data-live-task-sec="${t.id}">${fmtSec(p.live)}</span>（已入账 ${fmtSec(p.settled)}） / 目标 ${t.target_minutes} 分钟 · 第${t.current_chapter_idx || 1}章 · 书本进度 ${Number(t.progress_pct || 0).toFixed(1)}% · ${Number(t.words_per_hour || 4).toFixed(1)} 万字/小时</div><div class="progress-track"><div class="progress-fill" data-live-task-bar="${t.id}" style="width:${pct}%"></div></div><div style="margin-top:10px;text-align:right;"><button class="btn sm danger" onclick="stopTaskDesktop(${t.id},this)">停止阅读</button></div></div>`;
-  }).join('') || '<div class="card muted" style="text-align:center;padding:28px;">当前暂无运行中的阅读任务，可前往「书架管理」选书开启或启用「智能配时」自动排程</div>';
+    return `<div class="card" style="margin-bottom:12px;"><div class="row"><strong>${esc(t.book_title)}</strong><span class="badge ${st.cls}">${esc(st.label)} <span class="num" data-live-task-pct="${t.id}">${pct}%</span></span></div><div class="muted num" style="margin:6px 0 10px;">已读 <span data-live-task-sec="${t.id}">${fmtSec(p.live)}</span>（已入账 ${fmtSec(p.settled)}） / 目标 ${t.target_minutes} 分钟 · 第${t.current_chapter_idx || 1}章 · 进度 ${Number(t.progress_pct || 0).toFixed(1)}% · ${Number(t.words_per_hour || 4).toFixed(1)} 万字/小时</div><div class="progress-track"><div class="progress-fill" data-live-task-bar="${t.id}" style="width:${pct}%"></div></div><div style="margin-top:10px;text-align:right;"><button class="btn sm danger" onclick="stopTaskDesktop(${t.id},this)">停止阅读</button></div></div>`;
+  }).join('') || '<div class="card muted" style="text-align:center;padding:26px;">当前暂无进行中的阅读，可点击下方「一键续刷」或前往「我的书架」挑选书籍</div>';
+
+  const runningIds = new Set(running.map((t) => String(t.book_id)));
+  const idleTasks = (state.tasks || []).filter((t) => !['running', 'queued', 'stopping', 'yielding'].includes(t.status) && !runningIds.has(String(t.book_id))).slice(0, 3);
+  const fallbackBooks = idleTasks.length ? [] : (state.books || []).filter((b) => !runningIds.has(String(b.book_id))).slice(0, 3);
+  let quickResumeBody = '';
+  if (idleTasks.length) {
+    quickResumeBody = `<div class="quick-resume-grid">${idleTasks.map((t) => `
+      <div class="quick-resume-card">
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.book_title)}</div>
+          <div class="muted num" style="font-size:11px;">${t.target_minutes}分钟 · ${Number(t.words_per_hour || 4).toFixed(1)}万字/时 · ${Number(t.progress_pct || 0).toFixed(0)}%</div>
+        </div>
+        <button class="btn sm" onclick="startTaskDesktop(${t.id},this)">继续刷</button>
+      </div>`).join('')}</div>`;
+  } else if (fallbackBooks.length) {
+    quickResumeBody = `<div class="quick-resume-grid">${fallbackBooks.map((b) => `
+      <div class="quick-resume-card">
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.title)}</div>
+          <div class="muted num" style="font-size:11px;">${esc(b.author || '书架书籍')} · ${Number(b.progress_pct || b.progress || 0).toFixed(0)}%</div>
+        </div>
+        <button class="btn sm" onclick="quickStartBookDesktop('${esc(b.book_id)}',this)">直接开刷</button>
+      </div>`).join('')}</div>`;
+  } else {
+    quickResumeBody = '<div class="muted">全部计划已在运行，或前往「我的书架」同步并挑选书籍</div>';
+  }
+  const quickResumeHtml = `<div class="card"><div class="row" style="margin-bottom:10px;"><strong>一键续刷</strong><button class="btn sm ghost" onclick="switchTab('shelf')">去书架选书</button></div>${quickResumeBody}</div>`;
 
   const todaySec = Number(d.today_seconds || 0) + pendingTotal;
   const autoSec = Number(d.auto_today_seconds || 0) + pendingTotal;
@@ -116,30 +150,30 @@ function renderDesktopDashboard() {
 
   const g = d.guard || {};
   const isGuardYielding = Boolean(g.muted || g.phone_active || g.in_dnd);
-  let guardMsg = '手机空闲 · 3 信号跨书在读守卫实时监听中';
+  let guardMsg = '打开微信读书时自动暂停，退出后自动继续';
   if (g.muted) {
     guardMsg = g.mute_source === 'android_app'
-      ? 'Android 伴侣客户端检测到您正在使用微信读书 App，服务端已零冲突静默避让'
-      : '已开启「我在看书」全局静音避让，挂机自动暂停并保留剩余配额';
+      ? '检测到你正在使用微信读书，挂机已自动暂停'
+      : '已手动暂停挂机，剩余阅读时长完整保留，可随时恢复';
   } else if (g.phone_active) {
     const rm = Math.max(1, Math.ceil(Number(g.cooldown_remaining_seconds || 0) / 60));
-    guardMsg = `检测到手机正在阅读《${g.last_phone_book || '其他书籍'}》，自动避让冷却剩余约 ${rm} 分钟`;
+    guardMsg = `检测到手机正在阅读《${g.last_phone_book || '其他书籍'}》，约 ${rm} 分钟后自动恢复`;
   } else if (g.in_dnd) {
-    guardMsg = `当前处于免打扰禁刷时段（${g.dnd_label || '免打扰'}），不自动触发定时任务`;
+    guardMsg = `当前处于免打扰时段（${g.dnd_label || '免打扰'}），暂不自动启动挂机`;
   }
   const guardBanner = `
     <div class="guard-banner ${isGuardYielding ? 'yielding' : 'idle'}">
       <div class="row" style="gap:10px;justify-content:flex-start;">
         <span class="guard-dot"></span>
         <div>
-          <div style="font-weight:700;font-size:13px;">手机在读零冲突守卫 · ${isGuardYielding ? '避让生效中' : '守护正常'}</div>
+          <div style="font-weight:700;font-size:13px;">手机阅读自动检测 · ${isGuardYielding ? '手读暂停中' : '正常'}</div>
           <div class="muted" style="font-size:12px;">${esc(guardMsg)}</div>
         </div>
       </div>
       <div class="row" style="gap:8px;">
-        <button class="btn sm sec" onclick="probeGuardDesktop(this)">立即探测</button>
-        ${g.muted ? '<button class="btn sm" onclick="resumeGuardDesktop(this)">恢复挂机</button>' : '<button class="btn sm warn" onclick="toggleGuardMuteDesktop(this)">我在看书（静音）</button>'}
-        <button class="btn sm ghost" onclick="switchTab('smart')">配置配时与免打扰</button>
+        <button class="btn sm sec" onclick="probeGuardDesktop(this)">立即检测</button>
+        ${g.muted ? '<button class="btn sm" onclick="resumeGuardDesktop(this)">恢复挂机</button>' : '<button class="btn sm warn" onclick="openPauseModalDesktop()">暂停挂机</button>'}
+        <button class="btn sm ghost" onclick="switchTab('smart')">自动排程与免打扰</button>
       </div>
     </div>`;
 
@@ -158,7 +192,7 @@ function renderDesktopDashboard() {
   const slices = d.smart_plan_today || [];
   const nextSlice = slices.find((x) => x.status === 'pending');
   const sliceMiniHtml = slices.length
-    ? `<div class="card" style="margin-bottom:14px;"><div class="row" style="margin-bottom:6px;"><strong>今日智能配时排程（${slices.length} 段）</strong><button class="btn sm ghost" onclick="switchTab('smart')">查看 24h 时间轴</button></div><div class="muted num">${nextSlice ? `下一段：${fmtShortTime(nextSlice.planned_start_at).slice(11, 16)} 《${esc(nextSlice.book_title)}》 ${nextSlice.planned_minutes} 分钟` : '今日排程切片已全部完成或跳过'}</div></div>`
+    ? `<div class="card"><div class="row" style="margin-bottom:6px;"><strong>今日自动排程（${slices.length} 个时段）</strong><button class="btn sm ghost" onclick="switchTab('smart')">查看 24h 时间轴</button></div><div class="muted num">${nextSlice ? `下一段：${fmtShortTime(nextSlice.planned_start_at).slice(11, 16)} 《${esc(nextSlice.book_title)}》 ${nextSlice.planned_minutes} 分钟` : '今日阅读时段已全部完成或跳过'}</div></div>`
     : '';
 
   const logsHtml = (d.recent_logs || []).slice(0, 6).map((l) => {
@@ -174,7 +208,7 @@ function renderDesktopDashboard() {
           <div>
             <div class="muted">今日累计阅读 ${d.official_seconds != null ? '· 官方校准' : ''}</div>
             <div class="kpi-val num" data-live-today>${fmtSec(todaySec)}</div>
-            <div class="muted num">自动 ${fmtSec(autoSec)} · 手机手读 ${fmtSec(manualSec)}</div>
+            <div class="muted num">云端挂机 ${fmtSec(autoSec)} · 手机手读 ${fmtSec(manualSec)}</div>
           </div>
           <div class="dual-ring-wrap">
             <svg class="dual-ring-svg" viewBox="0 0 88 88">
@@ -190,14 +224,14 @@ function renderDesktopDashboard() {
           </div>
         </div>
       </div>
-      <div class="kpi-card"><div class="muted">运行中任务</div><div class="kpi-val num">${running.length} 个</div><div class="muted">全部计划共 ${d.tasks_count || 0} 个</div></div>
-      <div class="kpi-card"><div class="muted">书架藏书量</div><div class="kpi-val num">${d.books_count || 0} 本</div><div class="muted">支持字数分析与跨章续读</div></div>
+      <div class="kpi-card"><div class="muted">进行中阅读</div><div class="kpi-val num">${running.length} 本</div><div class="muted">全部计划共 ${d.tasks_count || 0} 个</div></div>
+      <div class="kpi-card"><div class="muted">书架藏书量</div><div class="kpi-val num">${d.books_count || 0} 本</div><div class="muted">支持字数测算与进度对齐</div></div>
       <div class="kpi-card"><div class="muted">本周累计阅读</div><div class="kpi-val num">${fmtMinutes(s.total_read_time)}</div><div class="muted">${esc(s.rank_text || `活跃 ${s.read_days || 0} 天`)}</div></div>
     </div>
     <div class="split-grid">
-      <div class="col" style="gap:14px;">${alertsHtml}${sliceMiniHtml}<div><h3 style="margin:0 0 10px;font-size:15px;">实时阅读监控</h3>${runHtml}</div></div>
+      <div class="col" style="gap:14px;">${alertsHtml}${quickResumeHtml}${sliceMiniHtml}<div><h3 style="margin:0 0 10px;font-size:15px;">正在进行的阅读</h3>${runHtml}</div></div>
       <div class="col" style="gap:14px;">
-        <div class="card"><div class="row" style="margin-bottom:4px;"><strong>近 7 日阅读时长趋势</strong><span class="muted">${s.source === 'official' ? '官方接口统计' : '本地任务统计'}</span></div><div class="chart-bars">${barsHtml}</div></div>
+        <div class="card"><div class="row" style="margin-bottom:4px;"><strong>近 7 日阅读趋势</strong><span class="muted">${s.source === 'official' ? '官方接口统计' : '本地任务统计'}</span></div><div class="chart-bars">${barsHtml}</div></div>
         <div class="card"><div class="row" style="margin-bottom:6px;"><strong>最近执行记录</strong><div class="row" style="gap:6px;"><button class="btn sm ghost" style="color:var(--danger);" onclick="clearLogsDesktop(this)">清除记录</button><button class="btn sm ghost" onclick="switchTab('logs')">查看全部</button></div></div>${logsHtml}</div>
       </div>
     </div>`;
@@ -231,10 +265,10 @@ function renderDesktopShelf() {
     body = `<div class="shelf-grid">${items.map((b) => {
       const pr = Math.min(100, Math.max(0, Number(b.progress_pct || b.progress || 0)));
       const wordsTxt = b.total_words ? fmtWords(b.total_words) : '未测字数';
-      return `<div class="book-card" onclick="openDesktopTaskDrawer('${esc(b.book_id)}',true)"><div class="cover-lg"><div class="cover-fallback" style="background:${coverGrad(b.book_id)};">${esc((b.title || '书')[0])}</div><img src="${esc(b.cover_url)}" loading="lazy" onerror="this.style.display='none'" /></div><div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.title)}</div><div class="muted num" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.author || '未知作者')} · ${wordsTxt} · ${pr.toFixed(0)}%</div><div class="progress-track"><div class="progress-fill" style="width:${pr}%"></div></div><div class="row" style="gap:6px;margin-top:2px;"><button class="btn sm" style="flex:1;" onclick="event.stopPropagation();openDesktopTaskDrawer('${esc(b.book_id)}',true)">配速开刷</button><button class="btn sm sec" onclick="event.stopPropagation();analyzeBookDesktop('${esc(b.book_id)}',this)">测字数</button></div></div>`;
+      return `<div class="book-card" onclick="openDesktopTaskDrawer('${esc(b.book_id)}',true)"><div class="cover-lg"><div class="cover-fallback" style="background:${coverGrad(b.book_id)};">${esc((b.title || '书')[0])}</div><img src="${esc(b.cover_url)}" loading="lazy" onerror="this.style.display='none'" /></div><div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.title)}</div><div class="muted num" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.author || '未知作者')} · ${wordsTxt} · ${pr.toFixed(0)}%</div><div class="progress-track"><div class="progress-fill" style="width:${pr}%"></div></div><div class="row" style="gap:6px;margin-top:2px;"><button class="btn sm" style="flex:1;" onclick="event.stopPropagation();quickStartBookDesktop('${esc(b.book_id)}',this)">直接开刷</button><button class="btn sm sec" onclick="event.stopPropagation();openDesktopTaskDrawer('${esc(b.book_id)}',true)">精细配置</button></div></div>`;
     }).join('')}</div>`;
   } else {
-    body = `<div class="card" style="padding:0;overflow:hidden;margin-top:14px;"><table class="data-table"><thead><tr><th>书籍</th><th>作者</th><th>全书字数</th><th>阅读进度</th><th>分组</th><th style="text-align:right;">操作</th></tr></thead><tbody>${items.map((b) => `<tr><td><strong>${esc(b.title)}</strong></td><td class="muted">${esc(b.author || '—')}</td><td class="num">${fmtWords(b.total_words)}</td><td class="num">${Number(b.progress_pct || b.progress || 0).toFixed(1)}%</td><td class="muted">${esc((b.archives || []).join(' / ') || '未分组')}</td><td style="text-align:right;white-space:nowrap;"><button class="btn sm sec" onclick="analyzeBookDesktop('${esc(b.book_id)}',this)">分析字数</button> <button class="btn sm" onclick="openDesktopTaskDrawer('${esc(b.book_id)}',true)">配速/定时</button></td></tr>`).join('')}</tbody></table></div>`;
+    body = `<div class="card" style="padding:0;overflow:hidden;margin-top:14px;"><table class="data-table"><thead><tr><th>书籍</th><th>作者</th><th>全书字数</th><th>阅读进度</th><th>分组</th><th style="text-align:right;">操作</th></tr></thead><tbody>${items.map((b) => `<tr><td><strong>${esc(b.title)}</strong></td><td class="muted">${esc(b.author || '—')}</td><td class="num">${fmtWords(b.total_words)}</td><td class="num">${Number(b.progress_pct || b.progress || 0).toFixed(1)}%</td><td class="muted">${esc((b.archives || []).join(' / ') || '未分组')}</td><td style="text-align:right;white-space:nowrap;"><button class="btn sm" onclick="quickStartBookDesktop('${esc(b.book_id)}',this)">直接开刷</button> <button class="btn sm sec" onclick="openDesktopTaskDrawer('${esc(b.book_id)}',true)">精细配置</button> <button class="btn sm ghost" onclick="analyzeBookDesktop('${esc(b.book_id)}',this)">测字数</button></td></tr>`).join('')}</tbody></table></div>`;
   }
   document.getElementById('tab-shelf').innerHTML = toolbar + body;
 }
@@ -275,13 +309,13 @@ function renderDesktopSmartPlan() {
       <input class="input num" type="time" data-dnd-field="end" value="${esc(sl.end || '23:59')}" />
       <input type="checkbox" class="switch-input" data-dnd-field="enabled" ${sl.enabled !== false ? 'checked' : ''} />
       <button type="button" class="btn sm danger" onclick="removeDndSlotDesktop(${i})">删</button>
-    </div>`).join('') || '<div class="muted">暂无静态免打扰时段（全天依赖手机实时探测）</div>';
+    </div>`).join('') || '<div class="muted">暂无固定免打扰时段（全天依赖手机实时检测）</div>';
 
   const sliceRows = slices.map((sl) => {
     const st = getStatusMeta(sl.status || 'pending', sl.status_label);
     const startStr = sl.planned_start_at ? fmtShortTime(sl.planned_start_at).slice(11, 16) : '—';
     const canSkip = sl.id && sl.status === 'pending';
-    return `<tr><td class="num"><strong>${startStr}</strong></td><td>${esc(sl.book_title)}</td><td class="muted">${esc(sl.slot_label || '智能窗口')}</td><td class="num">${sl.planned_minutes} 分钟</td><td class="num">${fmtWords(sl.planned_words)}</td><td><span class="badge ${st.cls}">${esc(st.label)}</span></td><td style="text-align:right;">${canSkip ? `<button class="btn sm sec" onclick="skipSliceDesktop(${sl.id},this)">跳过</button>` : '<span class="muted">—</span>'}</td></tr>`;
+    return `<tr><td class="num"><strong>${startStr}</strong></td><td>${esc(sl.book_title)}</td><td class="muted">${esc(sl.slot_label || '阅读时段')}</td><td class="num">${sl.planned_minutes} 分钟</td><td class="num">${fmtWords(sl.planned_words)}</td><td><span class="badge ${st.cls}">${esc(st.label)}</span></td><td style="text-align:right;">${canSkip ? `<button class="btn sm sec" onclick="skipSliceDesktop(${sl.id},this)">跳过</button>` : '<span class="muted">—</span>'}</td></tr>`;
   }).join('');
 
   const etaRows = etas.map((b) => `
@@ -299,20 +333,20 @@ function renderDesktopSmartPlan() {
       <div class="card">
         <div class="row" style="margin-bottom:12px;flex-wrap:wrap;">
           <div>
-            <strong style="font-size:16px;">多书智能配时与防冲突调度中心</strong>
-            <div class="muted">自动将您的空闲时间拆分为 20~45 分钟拟真切片分配给纳入池中的书籍，绝不与手机手读重叠</div>
+            <strong style="font-size:16px;">多书自动排程与免打扰中心</strong>
+            <div class="muted">自动将你的空闲时间拆分为 20~45 分钟自然阅读时段分配给计划池中的书籍，不与手机手读重叠</div>
           </div>
           <div class="row" style="gap:10px;">
-            <label class="row" style="gap:6px;cursor:pointer;font-weight:600;font-size:13px;"><input id="sp-enabled" type="checkbox" class="switch-input" ${sp.smart_plan_enabled ? 'checked' : ''} /> 启用每日智能配时</label>
-            <button class="btn sm sec" onclick="rebuildSmartPlanDesktop(this)">立即重算今日排程</button>
+            <label class="row" style="gap:6px;cursor:pointer;font-weight:600;font-size:13px;"><input id="sp-enabled" type="checkbox" class="switch-input" ${sp.smart_plan_enabled ? 'checked' : ''} /> 启用每日自动排程</label>
+            <button class="btn sm sec" onclick="rebuildSmartPlanDesktop(this)">立即重算排程</button>
             <button class="btn sm" onclick="saveSmartPlanDesktop(this)">保存配置并生效</button>
           </div>
         </div>
         <div class="preset-grid" style="margin-bottom:14px;">${presetCards}</div>
         <div class="card" style="background:var(--surface-soft);box-shadow:none;">
           <div class="row" style="margin-bottom:4px;">
-            <strong>24 小时作息与切片甘特时间轴</strong>
-            <span class="muted num">今日预算 ${preview.budget_minutes || sp.smart_daily_budget_minutes} 分 · 已读 ${preview.already_today_minutes || 0} 分 · 已排 ${preview.allocated_minutes || 0} 分</span>
+            <strong>24 小时阅读与免打扰时间轴</strong>
+            <span class="muted num">今日目标 ${preview.budget_minutes || sp.smart_daily_budget_minutes} 分 · 已读 ${preview.already_today_minutes || 0} 分 · 已安排 ${preview.allocated_minutes || 0} 分</span>
           </div>
           ${preview.capacity_warning ? `<div class="muted" style="color:var(--warn);margin-bottom:6px;">${esc(preview.capacity_warning)}</div>` : ''}
           ${renderGantt24hHtml(sp.smart_slots, dndSlots, slices)}
@@ -325,41 +359,41 @@ function renderDesktopSmartPlan() {
           <input id="sp-strategy" type="hidden" value="${esc(sp.smart_strategy || 'deadline')}" />
           <div class="seg">${strategySeg}</div>
           <div class="form-grid-2">
-            <div><label class="muted">每日总阅读预算（分钟）</label><input id="sp-budget" type="number" class="input num" min="15" max="1080" value="${Number(sp.smart_daily_budget_minutes || 120)}" /></div>
-            <div><label class="muted">每日安全硬上限（0=不限）</label><input id="sp-hardcap" type="number" class="input num" min="0" max="1440" value="${Number(sp.smart_daily_hard_cap_minutes || 360)}" /></div>
+            <div><label class="muted">每日总阅读目标（分钟）</label><input id="sp-budget" type="number" class="input num" min="15" max="1080" value="${Number(sp.smart_daily_budget_minutes || 120)}" /></div>
+            <div><label class="muted">每日安全上限（0=不限）</label><input id="sp-hardcap" type="number" class="input num" min="0" max="1440" value="${Number(sp.smart_daily_hard_cap_minutes || 360)}" /></div>
             <div><label class="muted">单段最短时长（分钟）</label><input id="sp-smin" type="number" class="input num" min="10" max="120" value="${Number(sp.smart_slice_min_minutes || 20)}" /></div>
             <div><label class="muted">单段最长时长（分钟）</label><input id="sp-smax" type="number" class="input num" min="15" max="180" value="${Number(sp.smart_slice_max_minutes || 45)}" /></div>
           </div>
           <label class="switch-row" style="cursor:pointer;">
-            <div><div style="font-weight:600;font-size:13px;">手机手读时长计入今日总目标</div><div class="muted" style="font-size:12px;">开启后，您在手机上看书的时间会自动抵扣今日待刷预算，避免时长虚高</div></div>
+            <div><div style="font-weight:600;font-size:13px;">手机手读时长计入今日总目标</div><div class="muted" style="font-size:12px;">开启后，你在手机上看书的时间会自动抵扣今日待刷时长，节奏更自然</div></div>
             <input id="sp-count-manual" type="checkbox" class="switch-input" ${sp.count_manual_reading_toward_goal !== false ? 'checked' : ''} />
           </label>
         </div>
 
         <div class="card col" style="gap:11px;">
           <div class="row">
-            <strong>手机在读守卫 & 免打扰禁刷窗</strong>
-            <button class="btn sm sec" onclick="probeGuardDesktop(this)">立即探测手机</button>
+            <strong>手机阅读自动检测 & 免打扰时段</strong>
+            <button class="btn sm sec" onclick="probeGuardDesktop(this)">立即检测</button>
           </div>
           <div class="form-grid-2">
-            <label class="switch-row" style="cursor:pointer;"><span style="font-size:13px;font-weight:600;">3 信号跨书自动避让</span><input id="gd-enabled" type="checkbox" class="switch-input" ${g.guard_enabled !== false ? 'checked' : ''} /></label>
-            <label class="switch-row" style="cursor:pointer;"><span style="font-size:13px;font-weight:600;">手机读完后自动续刷</span><input id="gd-autoresume" type="checkbox" class="switch-input" ${g.guard_auto_resume !== false ? 'checked' : ''} /></label>
+            <label class="switch-row" style="cursor:pointer;"><span style="font-size:13px;font-weight:600;">自动检测手机阅读并暂停</span><input id="gd-enabled" type="checkbox" class="switch-input" ${g.guard_enabled !== false ? 'checked' : ''} /></label>
+            <label class="switch-row" style="cursor:pointer;"><span style="font-size:13px;font-weight:600;">看完后自动恢复挂机</span><input id="gd-autoresume" type="checkbox" class="switch-input" ${g.guard_auto_resume !== false ? 'checked' : ''} /></label>
           </div>
-          <div><label class="muted">手机停止阅读后的静默冷却期（分钟，推荐 10）</label><input id="gd-cooldown" type="number" class="input num" min="2" max="60" value="${Number(g.guard_cooldown_minutes || 10)}" /></div>
-          <div class="row"><span class="muted">免打扰禁刷时段（该时段内绝不自动启动）</span><button type="button" class="btn sm ghost" onclick="addDndSlotDesktop()">+ 添加时段</button></div>
+          <div><label class="muted">手机停止阅读后的静默等待（分钟，推荐 10）</label><input id="gd-cooldown" type="number" class="input num" min="2" max="60" value="${Number(g.guard_cooldown_minutes || 10)}" /></div>
+          <div class="row"><span class="muted">免打扰时段（该时段内不自动启动挂机）</span><button type="button" class="btn sm ghost" onclick="addDndSlotDesktop()">+ 添加时段</button></div>
           <div id="gd-dnd-list" class="col" style="gap:8px;">${dndRows}</div>
-          <div style="text-align:right;"><button class="btn sm" onclick="saveGuardDesktop(this)">保存守卫配置</button></div>
+          <div style="text-align:right;"><button class="btn sm" onclick="saveGuardDesktop(this)">保存检测配置</button></div>
         </div>
       </div>
 
       <div class="card" style="padding:0;overflow:hidden;">
-        <div class="row" style="padding:14px 16px;border-bottom:1px solid var(--border);"><strong>今日排程切片清单</strong><span class="muted">若需把书加入智能配时池，请在「阅读计划」编辑勾选“纳入智能配时”</span></div>
-        ${slices.length ? `<table class="data-table"><thead><tr><th>计划开始</th><th>书籍</th><th>所属窗口</th><th>时长</th><th>预计推进字数</th><th>状态</th><th style="text-align:right;">操作</th></tr></thead><tbody>${sliceRows}</tbody></table>` : '<div class="muted" style="text-align:center;padding:28px;">当前暂无今日智能切片（请先将书籍计划勾选「纳入智能配时」并点击「保存配置并生效」）</div>'}
+        <div class="row" style="padding:14px 16px;border-bottom:1px solid var(--border);"><strong>今日阅读时段清单</strong><span class="muted">在「阅读计划」编辑勾选「纳入自动排程」即可加入</span></div>
+        ${slices.length ? `<table class="data-table"><thead><tr><th>计划开始</th><th>书籍</th><th>所属窗口</th><th>时长</th><th>预计推进字数</th><th>状态</th><th style="text-align:right;">操作</th></tr></thead><tbody>${sliceRows}</tbody></table>` : '<div class="muted" style="text-align:center;padding:28px;">当前暂无今日阅读时段（请先将书籍计划勾选「纳入自动排程」并点击「保存配置并生效」）</div>'}
       </div>
 
       <div class="card" style="padding:0;overflow:hidden;">
-        <div class="row" style="padding:14px 16px;border-bottom:1px solid var(--border);"><strong>智能配时池内书籍预计读完时间 (ETA)</strong><button class="btn sm ghost" onclick="switchTab('tasks')">去管理书籍计划</button></div>
-        ${etas.length ? `<table class="data-table"><thead><tr><th>书籍</th><th>全书字数</th><th>当前进度</th><th>设定速度</th><th>今日分配</th><th>预计读完</th></tr></thead><tbody>${etaRows}</tbody></table>` : '<div class="muted" style="text-align:center;padding:24px;">尚未有书籍纳入智能配时池</div>'}
+        <div class="row" style="padding:14px 16px;border-bottom:1px solid var(--border);"><strong>自动排程池内书籍预计读完时间 (ETA)</strong><button class="btn sm ghost" onclick="switchTab('tasks')">去管理阅读计划</button></div>
+        ${etas.length ? `<table class="data-table"><thead><tr><th>书籍</th><th>全书字数</th><th>当前进度</th><th>设定速度</th><th>今日分配</th><th>预计读完</th></tr></thead><tbody>${etaRows}</tbody></table>` : '<div class="muted" style="text-align:center;padding:24px;">尚未有书籍加入自动排程池</div>'}
       </div>
     </div>`;
 }
@@ -367,16 +401,16 @@ function renderDesktopSmartPlan() {
 async function loadDesktopTasks() {
   const data = await api('/tasks');
   state.tasks = data.tasks || [];
-  const head = `<div class="card row" style="margin-bottom:14px;"><div><strong>全部阅读计划（${state.tasks.length} 个）</strong><div class="muted">支持按万字/小时控速、目标天数反推与纳入智能配时池</div></div><div class="row" style="gap:8px;"><button class="btn sm sec" onclick="batchTasksDesktop(true,this)">全部启用</button><button class="btn sm sec" onclick="batchTasksDesktop(false,this)">全部停用</button><button class="btn sm" onclick="switchTab('shelf')">+ 选书新建</button></div></div>`;
+  const head = `<div class="card row" style="margin-bottom:14px;"><div><strong>全部阅读计划（${state.tasks.length} 个）</strong><div class="muted">支持按万字/小时控速、目标天数反推与加入自动排程池</div></div><div class="row" style="gap:8px;"><button class="btn sm sec" onclick="batchTasksDesktop(true,this)">全部启用</button><button class="btn sm sec" onclick="batchTasksDesktop(false,this)">全部停用</button><button class="btn sm" onclick="switchTab('shelf')">+ 选书新建</button></div></div>`;
   const rows = state.tasks.map((t) => {
     const st = getStatusMeta(t.status, t.status_label);
     const isActive = ['running', 'queued', 'stopping', 'yielding'].includes(t.status);
-    const smartBadge = t.in_smart_plan ? `<span class="badge run" style="margin-left:6px;">智能池</span>` : '';
+    const smartBadge = t.in_smart_plan ? `<span class="badge run" style="margin-left:6px;">自动排程</span>` : '';
     return `<tr><td><strong>${esc(t.book_title)}</strong>${smartBadge}<div class="muted num" style="font-size:11px;">进度 ${Number(t.progress_pct || 0).toFixed(1)}% · ${fmtWords(t.total_words)} · ${fmtEta(t.eta_hours, t.eta_days, t.eta_date)}</div>${t.last_error ? `<div class="muted" style="color:var(--danger);font-size:11px;">${esc(t.last_error)}</div>` : ''}</td><td class="num">${t.target_minutes} 分钟<div class="muted" style="font-size:11px;">${Number(t.words_per_hour || 4).toFixed(1)} 万字/时</div></td><td>${fmtCronLabel(t)}<div class="muted" style="font-size:11px;">浮动 ±${t.jitter_minutes} 分钟</div></td><td class="muted">${t.enabled ? fmtCountdown(t.next_run_at) : '已停用'}</td><td><span class="badge ${st.cls}">${esc(st.label)}</span></td><td><button class="btn sm sec" onclick="toggleTaskDesktop(${t.id},${t.enabled ? 0 : 1},this)">${t.enabled ? '已启用' : '已停用'}</button></td><td style="text-align:right;white-space:nowrap;"><button class="btn sm" onclick="${isActive ? `stopTaskDesktop(${t.id},this)` : `startTaskDesktop(${t.id},this)`}">${isActive ? '停止' : '立即刷'}</button> <button class="btn sm sec" onclick="openEditTaskDrawer(${t.id})">编辑</button> <button class="btn sm danger" onclick="deleteTaskDesktop(${t.id},this)">删除</button></td></tr>`;
   }).join('');
   const tbl = state.tasks.length
     ? `<div class="card" style="padding:0;overflow:hidden;"><table class="data-table"><thead><tr><th>书籍与进度 ETA</th><th>时长 / 速度</th><th>调度方式</th><th>下次运行</th><th>当前状态</th><th>启用状态</th><th style="text-align:right;">操作</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    : `<div class="card muted" style="text-align:center;padding:38px;">暂无阅读计划，前往「书架管理」选择书籍创建</div>`;
+    : `<div class="card muted" style="text-align:center;padding:38px;">暂无阅读计划，前往「我的书架」选择书籍创建</div>`;
   document.getElementById('tab-tasks').innerHTML = head + tbl;
 }
 
@@ -404,17 +438,20 @@ async function loadDesktopSettings() {
 
   const t = tel || {};
   const telemHtml = `
-    <div class="card col" style="gap:12px;">
-      <div class="row"><strong>系统性能遥测 & SQLite 热备份</strong><button class="btn sm sec" onclick="withBtnBusy(this,'备份中...',downloadDbBackup)">一键导出 SQLite 备份</button></div>
-      <div class="telem-grid num">
-        <div class="telem-item"><div class="muted" style="font-size:11px;">WRPA 签名 P95</div><div class="telem-val">${Number(t.wrpa?.p95_ms || 0).toFixed(1)} ms</div></div>
-        <div class="telem-item"><div class="muted" style="font-size:11px;">微信读书 RTT P95</div><div class="telem-val">${Number(t.weread_rtt?.p95_ms || 0).toFixed(0)} ms</div></div>
-        <div class="telem-item"><div class="muted" style="font-size:11px;">SQLite WAL P95</div><div class="telem-val">${Number(t.db?.p95_ms || 0).toFixed(2)} ms</div></div>
-        <div class="telem-item"><div class="muted" style="font-size:11px;">章节缓存命中率</div><div class="telem-val">${Number(t.chapter_cache?.hit_rate_pct || 0).toFixed(1)}%</div></div>
-        <div class="telem-item"><div class="muted" style="font-size:11px;">SSE 在线连接</div><div class="telem-val">${t.sse_subscribers || 0} 个</div></div>
-        <div class="telem-item"><div class="muted" style="font-size:11px;">服务运行时长</div><div class="telem-val">${fmtSec(t.uptime_sec || 0)}</div></div>
+    <details class="diag-details">
+      <summary>运行诊断（高级）</summary>
+      <div class="diag-body col" style="gap:12px;">
+        <div class="row"><span class="muted">云端引擎性能与数据库快照</span><button class="btn sm sec" onclick="withBtnBusy(this,'备份中...',downloadDbBackup)">一键导出数据备份</button></div>
+        <div class="telem-grid num">
+          <div class="telem-item"><div class="muted" style="font-size:11px;">签名耗时 P95</div><div class="telem-val">${Number(t.wrpa?.p95_ms || 0).toFixed(1)} ms</div></div>
+          <div class="telem-item"><div class="muted" style="font-size:11px;">微信读书 RTT P95</div><div class="telem-val">${Number(t.weread_rtt?.p95_ms || 0).toFixed(0)} ms</div></div>
+          <div class="telem-item"><div class="muted" style="font-size:11px;">存储延迟 P95</div><div class="telem-val">${Number(t.db?.p95_ms || 0).toFixed(2)} ms</div></div>
+          <div class="telem-item"><div class="muted" style="font-size:11px;">章节缓存命中</div><div class="telem-val">${Number(t.chapter_cache?.hit_rate_pct || 0).toFixed(1)}%</div></div>
+          <div class="telem-item"><div class="muted" style="font-size:11px;">实时订阅连接</div><div class="telem-val">${t.sse_subscribers || 0} 个</div></div>
+          <div class="telem-item"><div class="muted" style="font-size:11px;">服务运行时长</div><div class="telem-val">${fmtSec(t.uptime_sec || 0)}</div></div>
+        </div>
       </div>
-    </div>`;
+    </details>`;
 
   document.getElementById('tab-settings').innerHTML = `
     <div class="split-grid">
@@ -435,7 +472,6 @@ async function loadDesktopSettings() {
         </div>
       </div>
       <div class="col" style="gap:16px;">
-        ${telemHtml}
         <div class="card col">
           <strong>控制台安全密码</strong>
           <div class="muted">修改工作台管理密码（留空则保持不变）</div>
@@ -444,10 +480,11 @@ async function loadDesktopSettings() {
         </div>
         <div class="card col">
           <strong>多端互通访问入口</strong>
-          <div class="muted">桌面端、移动应急网页及 Flutter Android 原生客户端共享同一后台与 SQLite WAL 数据库：</div>
+          <div class="muted">桌面端、手机网页端与 Android 客户端实时共享全部进度和排程：</div>
           <div class="muted">手机网页端：<a href="${esc(mobileUrl)}" target="_blank">${esc(mobileUrl)}</a></div>
           <div class="muted">电脑桌面端：${esc(window.location.origin)}/desktop</div>
         </div>
+        ${telemHtml}
       </div>
     </div>`;
 }

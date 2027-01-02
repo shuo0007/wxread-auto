@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0E1B3D"/>
+      <stop offset="52%" stop-color="#153E90"/>
+      <stop offset="100%" stop-color="#1664FF"/>
+    </linearGradient>
+    <radialGradient id="glowGrad" cx="76%" cy="22%" r="55%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="55%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#99F6E4"/>
+    </linearGradient>
+    <linearGradient id="leftPage" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#EBE6DA"/>
+    </linearGradient>
+    <linearGradient id="rightPage" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F7F5F0"/>
+      <stop offset="100%" stop-color="#DDD6C7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Deep indigo rounded base -->
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#bgGrad)"/>
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#glowGrad)"/>
+
+  <!-- Subtle outer reading-time halo -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="10"/>
+
+  <!-- Luminous teal reading-time progress arc -->
+  <path d="M 118 148 A 178 178 0 0 1 404 162" fill="none" stroke="url(#arcGrad)" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="404" cy="162" r="13" fill="#99F6E4"/>
+
+  <!-- Subtle book base shadow -->
+  <ellipse cx="256" cy="378" rx="126" ry="18" fill="rgba(7,14,34,0.34)"/>
+
+  <!-- Open xuan-paper left page -->
+  <path d="M 252 204 C 216 184, 154 182, 114 198 C 106 201, 102 208, 102 217 L 102 344 C 102 353, 110 359, 119 356 C 158 343, 214 345, 252 365 Z" fill="url(#leftPage)"/>
+
+  <!-- Open xuan-paper right page -->
+  <path d="M 260 204 C 296 184, 358 182, 398 198 C 406 201, 410 208, 410 217 L 410 344 C 410 353, 402 359, 393 356 C 354 343, 298 345, 260 365 Z" fill="url(#rightPage)"/>
+
+  <!-- Spine crease highlight -->
+  <rect x="252" y="203" width="8" height="162" rx="4" fill="#1C3F8C" fill-opacity="0.22"/>
+
+  <!-- Minimalist page text lines -->
+  <path d="M 134 238 C 166 230, 198 231, 224 240" fill="none" stroke="#1E3A8A" stroke-opacity="0.26" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 134 274 C 166 266, 198 267, 224 276" fill="none" stroke="#1E3A8A" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 134 310 C 162 303, 188 304, 210 311" fill="none" stroke="#1E3A8A" stroke-opacity="0.18" stroke-width="10" stroke-linecap="round"/>
+
+  <path d="M 288 240 C 314 231, 346 230, 378 238" fill="none" stroke="#0D9488" stroke-opacity="0.52" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 288 276 C 314 267, 346 266, 378 274" fill="none" stroke="#1E3A8A" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 288 311 C 310 304, 336 303, 360 309" fill="none" stroke="#1E3A8A" stroke-opacity="0.18" stroke-width="10" stroke-linecap="round"/>
+</svg>

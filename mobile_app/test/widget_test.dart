@@ -6,21 +6,25 @@ import 'package:wxread_auto/models/models.dart';
 import 'package:wxread_auto/state/app_store.dart';
 import 'package:wxread_auto/widgets/dual_ring_gauge.dart';
 import 'package:wxread_auto/widgets/gantt_timeline_24h.dart';
+import 'package:wxread_auto/widgets/motion.dart';
+import 'package:wxread_auto/widgets/permission_onboarding_sheet.dart';
 
 void main() {
-  testWidgets('Server login page renders cleanly with default node', (tester) async {
+  testWidgets('Server login page renders brand badge and remember-password toggle', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final store = AppStore();
     await tester.runAsync(() => store.init());
     await tester.pumpWidget(WxReadAutoApp(store: store));
     await tester.pumpAndSettle();
 
+    expect(find.byType(BrandLogoBadge), findsOneWidget);
     expect(find.text('wxread-auto'), findsOneWidget);
+    expect(find.text('记住管理密码，下次自动填充'), findsOneWidget);
     expect(find.text('登录服务器'), findsOneWidget);
     store.dispose();
   });
 
-  testWidgets('DualRingGauge and GanttTimeline24h paint without error', (tester) async {
+  testWidgets('DualRingGauge, GanttTimeline24h, and DashboardSkeleton render without error', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -37,7 +41,45 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     expect(find.text('72%'), findsOneWidget);
     expect(find.text('12:00'), findsOneWidget);
+  });
+
+  testWidgets('PauseDurationSheet selects chosen pause duration', (tester) async {
+    int? chosen;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PauseDurationSheet(
+            onSelect: (m) async => chosen = m,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('暂停 30 分钟'), findsOneWidget);
+    expect(find.text('一直暂停直到我恢复'), findsOneWidget);
+    await tester.tap(find.text('暂停 1 小时'));
+    await tester.pumpAndSettle();
+    expect(chosen, 60);
+  });
+
+  testWidgets('PermissionOnboardingSheet renders all 3 auto-permission steps', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = AppStore();
+    await tester.runAsync(() => store.init());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PermissionOnboardingSheet(store: store),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('开启后台零冲突保护'), findsOneWidget);
+    expect(find.text('1. 允许状态栏提醒'), findsOneWidget);
+    expect(find.text('2. 允许后台无限制运行'), findsOneWidget);
+    expect(find.text('3. 允许识别微信读书前台'), findsOneWidget);
+    store.dispose();
   });
 }

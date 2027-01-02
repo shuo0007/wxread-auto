@@ -18,21 +18,21 @@ class WeReadMuteTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val currentlyMuted = prefs.getBoolean(MainActivity.KEY_TILE_MUTED, false)
-        val nextMuted = !currentlyMuted
-        prefs.edit().putBoolean(MainActivity.KEY_TILE_MUTED, nextMuted).apply()
+        val currentlyPaused = prefs.getBoolean(MainActivity.KEY_TILE_MUTED, false)
+        val nextPaused = !currentlyPaused
+        prefs.edit().putBoolean(MainActivity.KEY_TILE_MUTED, nextPaused).apply()
         refreshTileUi()
 
         Thread {
-            val path = if (nextMuted) "/api/guard/mute" else "/api/guard/resume"
-            val body = if (nextMuted) {
-                """{"minutes":0,"source":"tile","book_title":"快捷磁贴静音"}"""
+            val path = if (nextPaused) "/api/guard/mute" else "/api/guard/resume"
+            val body = if (nextPaused) {
+                """{"minutes":0,"source":"tile","book_title":"快捷开关暂停"}"""
             } else {
                 """{"source":"tile"}"""
             }
             val ok = sendTileRequest(path, body)
             if (!ok) {
-                prefs.edit().putBoolean(MainActivity.KEY_TILE_MUTED, currentlyMuted).apply()
+                prefs.edit().putBoolean(MainActivity.KEY_TILE_MUTED, currentlyPaused).apply()
             }
             refreshTileUi()
         }.start()
@@ -41,11 +41,12 @@ class WeReadMuteTileService : TileService() {
     private fun refreshTileUi() {
         val tile = qsTile ?: return
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val muted = prefs.getBoolean(MainActivity.KEY_TILE_MUTED, false)
-        tile.label = "wxread 避让"
-        tile.state = if (muted) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        val paused = prefs.getBoolean(MainActivity.KEY_TILE_MUTED, false)
+        tile.label = "自动刷读"
+        // Active = auto-reading enabled; Inactive = paused by user
+        tile.state = if (paused) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (muted) "静音避让中" else "点击避让"
+            tile.subtitle = if (paused) "已暂停" else "运行中"
         }
         tile.updateTile()
     }

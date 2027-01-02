@@ -225,7 +225,7 @@ class _SpeedCalculatorSheetState extends State<SpeedCalculatorSheet> {
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('纳入多书「智能配时」自动排程池', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              title: const Text('纳入多书「自动排程」计划池', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               value: _inSmartPlan,
               onChanged: (v) => setState(() => _inSmartPlan = v),
             ),

@@ -5,6 +5,22 @@ function closeModal() {
   m.innerHTML = '';
 }
 
+function openPauseSheetMobile() {
+  closeModal();
+  const m = document.getElementById('modal-root');
+  m.classList.remove('hidden');
+  m.innerHTML = `<div class="sheet" onclick="event.stopPropagation()">
+    <div class="row" style="margin-bottom:8px;"><strong>选择暂停挂机时长</strong><button class="btn sm sec" onclick="closeModal()">关闭</button></div>
+    <div class="muted" style="margin-bottom:12px;">暂停期间云端不会上报阅读时长，已排程进度完整保留</div>
+    <div class="col" style="gap:8px;">
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="pauseAutoMobile(30)"><span class="pause-item-title">暂停 30 分钟</span><span class="pause-item-desc">短时手机阅读，到点自动恢复</span></button>
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="pauseAutoMobile(60)"><span class="pause-item-title">暂停 1 小时</span><span class="pause-item-desc">适合通勤或午休看书</span></button>
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="pauseAutoMobile(120)"><span class="pause-item-title">暂停 2 小时</span><span class="pause-item-desc">晚间沉浸手读，互不打扰</span></button>
+      <button type="button" class="pause-item" style="border:1px solid var(--border);" onclick="pauseAutoMobile(0)"><span class="pause-item-title">一直暂停直到我恢复</span><span class="pause-item-desc">需你手动点「恢复挂机」</span></button>
+    </div>
+  </div>`;
+}
+
 function openTaskSheetById(bookId, runNow) {
   const b = state.books.find((x) => String(x.book_id) === String(bookId)) || { book_id: bookId, title: bookId };
   const totalWords = Number(b.total_words || 0);
@@ -122,7 +138,7 @@ function openTaskFormSheet(cfg) {
         <div><label class="muted">进度同步</label><select id="tk-sync"><option value="cloud_latest" ${cfg.progressSyncMode==='cloud_latest'?'selected':''}>防回退取较新</option><option value="force_cloud" ${cfg.progressSyncMode==='force_cloud'?'selected':''}>强制随云端</option><option value="local_only" ${cfg.progressSyncMode==='local_only'?'selected':''}>仅按本地</option></select></div>
         <div><label class="muted">读完动作</label><select id="tk-finish"><option value="mark_stop" ${cfg.onFinishAction==='mark_stop'?'selected':''}>标读完停刷</option><option value="next_queue" ${cfg.onFinishAction==='next_queue'?'selected':''}>切下一本书</option><option value="loop_restart" ${cfg.onFinishAction==='loop_restart'?'selected':''}>循环重读</option></select></div>
       </div>
-      <label class="switch-row"><span style="font-size:13px;font-weight:600;">纳入多书「智能配时」自动排程</span><input id="tk-smart" type="checkbox" class="switch-input" ${cfg.inSmartPlan ? 'checked' : ''} /></label>
+      <label class="switch-row"><span style="font-size:13px;font-weight:600;">纳入多书「自动排程」计划池</span><input id="tk-smart" type="checkbox" class="switch-input" ${cfg.inSmartPlan ? 'checked' : ''} /></label>
       <div class="row"><span class="muted">起始章节</span><button type="button" class="btn sm ghost" onclick="loadChaptersAsync('${esc(cfg.bookId)}',${cfg.chapterUid},true)">刷新目录</button></div>
       <select id="tk-chap"><option value="${cfg.chapterUid}">正在加载章节目录...</option></select>
       <button class="btn lg" onclick="submitTaskForm(${cfg.editId || 'null'},this)">${cfg.editId ? '保存修改' : (cfg.mode === 'immediate' ? '保存并立即开刷' : '保存计划')}</button>

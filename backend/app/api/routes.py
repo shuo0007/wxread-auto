@@ -50,7 +50,7 @@ STATUS_LABELS_ZH = {
     "idle": "空闲中",
     "queued": "排队中",
     "running": "刷读中",
-    "yielding": "避让手机中",
+    "yielding": "手读暂停中",
     "stopping": "停止中",
     "stopped": "已停止",
     "completed": "已完成",

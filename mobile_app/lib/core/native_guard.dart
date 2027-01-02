@@ -1,7 +1,33 @@
 import 'package:flutter/services.dart';
+import '../models/models.dart';
 
 class NativeGuardBridge {
   static const _channel = MethodChannel('com.wxreadauto/guard');
+
+  static Future<PermissionSnapshot> getPermissionStatus() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPermissionStatus');
+      return PermissionSnapshot.fromMap(raw);
+    } catch (_) {
+      return const PermissionSnapshot();
+    }
+  }
+
+  static Future<bool> requestNotificationPermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestNotificationPermission') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> requestIgnoreBatteryOptimizations() async {
+    try {
+      return await _channel.invokeMethod<bool>('requestIgnoreBatteryOptimizations') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<bool> hasUsagePermission() async {
     try {
@@ -14,6 +40,12 @@ class NativeGuardBridge {
   static Future<void> openUsageSettings() async {
     try {
       await _channel.invokeMethod('openUsageSettings');
+    } catch (_) {}
+  }
+
+  static Future<void> setAutoStartGuard(bool enabled) async {
+    try {
+      await _channel.invokeMethod('setAutoStartGuard', {'enabled': enabled});
     } catch (_) {}
   }
 

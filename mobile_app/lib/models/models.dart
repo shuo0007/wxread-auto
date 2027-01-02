@@ -1,5 +1,37 @@
 import 'dart:math' as math;
 
+class PermissionSnapshot {
+  final bool notification;
+  final bool batteryIgnored;
+  final bool usageAccess;
+  final bool guardRunning;
+  final bool autoStartEnabled;
+
+  const PermissionSnapshot({
+    this.notification = false,
+    this.batteryIgnored = false,
+    this.usageAccess = false,
+    this.guardRunning = false,
+    this.autoStartEnabled = true,
+  });
+
+  bool get allGranted => notification && batteryIgnored && usageAccess;
+
+  int get grantedCount =>
+      (notification ? 1 : 0) + (batteryIgnored ? 1 : 0) + (usageAccess ? 1 : 0);
+
+  factory PermissionSnapshot.fromMap(Map<dynamic, dynamic>? m) {
+    if (m == null) return const PermissionSnapshot();
+    return PermissionSnapshot(
+      notification: m['notification'] == true,
+      batteryIgnored: m['batteryIgnored'] == true,
+      usageAccess: m['usageAccess'] == true,
+      guardRunning: m['guardRunning'] == true,
+      autoStartEnabled: m['autoStartEnabled'] != false,
+    );
+  }
+}
+
 class ServerProfile {
   final String name;
   final String url;
@@ -508,7 +540,7 @@ String statusLabelZh(String status) {
     'idle': '空闲中',
     'queued': '排队中',
     'running': '刷读中',
-    'yielding': '避让手机中',
+    'yielding': '手读暂停中',
     'stopping': '停止中',
     'stopped': '已停止',
     'completed': '已完成',

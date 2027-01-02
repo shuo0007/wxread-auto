@@ -207,11 +207,11 @@ class ActivityGuardService:
         if cfg["muted"]:
             src = cfg.get("mute_source") or "manual"
             if src == "android_app":
-                msg = f"Android 客户端检测到正在使用微信读书，已静默避让"
+                msg = "检测到你正在手机使用微信读书，云端挂机已自动暂停"
             elif cfg["mute_until"] == "forever":
-                msg = "已开启「我正在看书」全局静音避让（点击恢复挂机）"
+                msg = "已手动暂停挂机（点击顶部按钮可随时恢复）"
             else:
-                msg = f"已开启静音避让至 {cfg['mute_until'][11:16]}"
+                msg = f"已暂停挂机至 {cfg['mute_until'][11:16]}"
             return _finish(GuardDecision(False, "muted", msg, cfg.get("last_phone_book", ""), 30, src))
 
         # 2. Static DND & allowed schedule windows (skipped when user explicitly clicks immediate manual start)
@@ -318,7 +318,7 @@ class ActivityGuardService:
                 return _finish(GuardDecision(
                     False,
                     "phone_reading",
-                    f"检测到手机正在阅读《{book_lbl}》，已自动避让（静默冷却剩余约 {rem_min} 分钟）",
+                    f"检测到你正在手机看《{book_lbl}》，云端挂机已自动暂停（约 {rem_min} 分钟后自动续刷）",
                     book_lbl,
                     min(60, rem_sec),
                     detected_src or "cooldown",

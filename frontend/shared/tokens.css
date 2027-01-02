@@ -31,6 +31,7 @@
   );
   --chip-active-bg: #141923;
   --chip-active-fg: #ffffff;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="dark"] {
@@ -430,6 +431,149 @@
 @keyframes pulseDot {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-pane:not(.hidden) {
+  animation: fadeSlideUp 0.24s var(--ease-spring) both;
+}
+
+.btn {
+  transition: transform 0.12s var(--ease-spring), opacity 0.14s ease, background 0.16s ease;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.brand-img {
+  width: 56px;
+  height: 56px;
+  border-radius: 15px;
+  display: block;
+  margin: 0 auto 14px;
+  box-shadow: 0 10px 22px rgba(22, 100, 255, 0.22);
+}
+.brand-img.sm {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border-radius: 10px;
+  box-shadow: 0 4px 10px rgba(22, 100, 255, 0.18);
+  flex-shrink: 0;
+}
+
+/* Pause Duration Dropdown Menu (Desktop) */
+.pause-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.pause-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 236px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  padding: 6px;
+  z-index: 55;
+  animation: fadeSlideUp 0.16s var(--ease-spring) both;
+}
+.pause-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: background 0.12s ease;
+}
+.pause-item:hover {
+  background: var(--surface-soft);
+}
+.pause-item-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pause-item-desc {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Quick-Resume Strip */
+.quick-resume-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.quick-resume-card {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 0.16s ease, transform 0.14s var(--ease-spring);
+}
+.quick-resume-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+/* Collapsed Advanced Diagnostics */
+.diag-details {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.diag-details > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 15px 18px;
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.diag-details > summary::-webkit-details-marker {
+  display: none;
+}
+.diag-details > summary::after {
+  content: "展开";
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.diag-details[open] > summary::after {
+  content: "收起";
+}
+.diag-body {
+  padding: 14px 18px 16px;
+  border-top: 1px solid var(--border);
 }
 
 @media (max-width: 720px) {

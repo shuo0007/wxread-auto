@@ -48,7 +48,7 @@ async function switchTab(tab) {
   document.querySelectorAll('.tab-item').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   document.querySelectorAll('.tab-pane').forEach((el) => el.classList.add('hidden'));
   document.getElementById(`tab-${tab}`).classList.remove('hidden');
-  const titles = { dashboard: '阅读看板', shelf: '我的书架', tasks: '智能与计划', settings: '系统设置' };
+  const titles = { dashboard: '阅读总览', shelf: '我的书架', tasks: '自动排程', settings: '我的' };
   document.getElementById('hdr-title').textContent = titles[tab] || '控制台';
   try {
     if (tab === 'dashboard') await loadDashboard();

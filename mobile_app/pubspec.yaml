@@ -1,7 +1,7 @@
 name: wxread_auto
-description: "wxread-auto v2.0 Android native companion app with zero-conflict WeRead foreground guard."
+description: "wxread-auto v2.1 Android native companion app with auto-permissions and zero-conflict WeRead guard."
 publish_to: 'none'
-version: 2.0.0+200
+version: 2.1.0+210
 
 environment:
   sdk: ^3.5.0
