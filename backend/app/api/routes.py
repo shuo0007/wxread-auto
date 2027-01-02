@@ -207,7 +207,7 @@ async def panel_login(req: PanelLoginReq):
 
 
 @router.get("/events")
-async def sse_events(request: Request, token: str | None = Query(default=None)):
+async def sse_events(request: Request, token: str | None = Query(default=None), once: bool = Query(default=False)):
     auth_header = request.headers.get("authorization") or ""
     raw_token = token or (auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else "")
     if not verify_panel_token(raw_token):
@@ -216,19 +216,26 @@ async def sse_events(request: Request, token: str | None = Query(default=None)):
     queue = event_bus.subscribe()
 
     async def event_stream():
+        idle_ticks = 0
         try:
             hello = json.dumps({"ts": int(time.time() * 1000), "subscribers": event_bus.subscriber_count}, ensure_ascii=False)
             yield f"event: hello\ndata: {hello}\n\n"
+            if once:
+                return
             while True:
                 if await request.is_disconnected():
                     break
                 try:
-                    item = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    item = await asyncio.wait_for(queue.get(), timeout=1.0)
+                    idle_ticks = 0
                     ev_name = str(item.get("event") or "message")
                     payload_json = json.dumps(item.get("data"), ensure_ascii=False)
                     yield f"event: {ev_name}\ndata: {payload_json}\n\n"
                 except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
+                    idle_ticks += 1
+                    if idle_ticks >= 20:
+                        idle_ticks = 0
+                        yield ": keepalive\n\n"
         except asyncio.CancelledError:
             pass
         finally:

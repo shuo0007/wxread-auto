@@ -96,7 +96,7 @@ def test_v2_smart_plan_guard_estimate_telemetry_and_backup(tmp_path, monkeypatch
 
         # 8. SSE /api/events rejects unauthorized, accepts valid token and delivers hello
         assert client.get("/api/events").status_code == 401
-        with client.stream("GET", f"/api/events?token={token}") as resp:
+        with client.stream("GET", f"/api/events?token={token}&once=1") as resp:
             assert resp.status_code == 200
             lines = []
             for line in resp.iter_lines():
